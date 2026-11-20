@@ -307,12 +307,16 @@ class Workflow(unittest.TestCase):
                     self.assertEqual(invalid_view.structuredContent['trace']['status'], 'error')
         asyncio.run(exercise())
 
-    def test_real_workbook_copy_preserves_existing_data_during_update(self):
-        source = Path(__file__).resolve().parent.parent / '1- Job search.xlsx'
-        if not source.exists():
-            self.skipTest('development workbook unavailable')
-        copy = Path(self.tmp.name) / 'real-copy.xlsx'
-        shutil.copy2(source, copy)
+    def test_workbook_copy_preserves_existing_data_during_update(self):
+        from openpyxl.styles import Font
+        fixture = load_workbook(self.book)
+        fixture.active['E2'] = '=1+2'
+        fixture.active['D2'].font = Font(bold=True, color='008000')
+        fixture.active.column_dimensions['B'].width = 42
+        fixture.save(self.book)
+        fixture.close()
+        copy = Path(self.tmp.name) / 'fixture-copy.xlsx'
+        shutil.copy2(self.book, copy)
         with patch.object(config, 'WORKBOOK', copy), patch.object(config, 'STATE', Path(self.tmp.name) / 'real-state'):
             before = load_workbook(copy, read_only=True, data_only=False)
             old_rows = list(before.worksheets[0].values)
@@ -329,6 +333,11 @@ class Workflow(unittest.TestCase):
             self.assertIn('Prijave', after.sheetnames)
             self.assertIn('Faza 1', after.sheetnames)
             after.close()
+            styled = load_workbook(copy)
+            self.assertTrue(styled.active['D2'].font.bold)
+            self.assertEqual(styled.active['D2'].font.color.rgb, '00008000')
+            self.assertEqual(styled.active.column_dimensions['B'].width, 42)
+            styled.close()
 
 if __name__ == '__main__':
     unittest.main()

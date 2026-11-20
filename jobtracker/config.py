@@ -19,7 +19,7 @@ _workspace_id = workspace_id(BACKEND, WORKBOOK, SPREADSHEET_ID)
 # authorizations, application history and review journals remain available.
 STATE = Path(os.environ.get('JOB_STATUS_STATE', Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'job-status-mcp' / _workspace_id)).expanduser().resolve()
 AUTH = Path(os.environ.get('JOB_STATUS_AUTH', Path(os.environ.get('LOCALAPPDATA', Path.home())) / 'job-status-mcp' / 'auth')).expanduser().resolve()
-LOG = Path(os.environ.get('JOB_STATUS_LOG', ROOT / '.job-status')).expanduser().resolve()
+LOG = Path(os.environ.get('JOB_STATUS_LOG', STATE / 'logs')).expanduser().resolve()
 START_DATE = os.environ.get('JOB_STATUS_START_DATE', '')
 SCOPES = ['https://www.googleapis.com/auth/gmail.readonly']
 SHEETS_SCOPES = ['https://www.googleapis.com/auth/drive.file']
