@@ -1,0 +1,16 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.job-status/
+credentials.json
+token.json
+sheets-token.json
+sheets-token.tmp
+sheets-token.*.tmp
+sheets-pending-*.json
+*.backup.xlsx
+*.tmp.xlsx
+
+# Personal workspace settings and source data
+/job-status.json
+/1- Job search.xlsx
