@@ -10,7 +10,7 @@ def run():
     before_source = sheets.snapshot()
     drive = sheets_auth.api('drive', 'v3')
     copied = sheets.execute(drive.files().copy(fileId=source_id,
-        body={'name': 'Job Status MCP verification ' + store.now()}, fields='id', supportsAllDrives=True))
+        body={'name': 'Job Application Tracker MCP verification ' + store.now()}, fields='id', supportsAllDrives=True))
     copy_id = copied['id']
     if copy_id == source_id:
         raise ValueError('Copy returned the source identity. Verification refused.')

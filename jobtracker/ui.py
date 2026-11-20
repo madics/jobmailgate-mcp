@@ -15,7 +15,7 @@ logging.getLogger('werkzeug').setLevel(logging.ERROR)
 key = secrets.token_urlsafe(32)
 port = int(os.environ.get('JOB_STATUS_REVIEW_PORT', '8765'))
 
-TEMPLATE = '''<!doctype html><html lang="sr"><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Job Status — pregled</title>
+TEMPLATE = '''<!doctype html><html lang="sr"><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Job Application Tracker — pregled</title>
 <style>body{font:16px system-ui;max-width:1100px;margin:2rem auto;padding:0 1rem;color:#17212b}article,section{border:1px solid #cbd4dd;padding:1rem;margin:1rem 0;border-radius:.5rem}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f7;padding:1rem}button,input,select{font:inherit;padding:.4rem}label{display:block;margin:.6rem 0}small{color:#566}details{margin:.5rem 0}</style>
 <h1>Pregled prijava</h1><p>Agent pregleda zaglavlja kandidata i sam analizira odabrane mejlove. Izmene tabele zahtevaju tvoju potvrdu.</p>
 {% if error %}<p role="alert">{{error}}</p>{% endif %}

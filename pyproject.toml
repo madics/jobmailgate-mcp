@@ -1,5 +1,5 @@
 [project]
-name = "job-status-mcp"
+name = "job-application-tracker-mcp"
 version = "0.1.0"
 description = "Local, human-reviewed Gmail job application MCP server"
 readme = "README.md"

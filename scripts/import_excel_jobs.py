@@ -151,7 +151,7 @@ def main():
             original=sheets.binding()
             drive=sheets_auth.api('drive','v3')
             new=sheets.execute(drive.files().copy(fileId=source_id,supportsAllDrives=True,
-                body={'name':'Job Status Excel import verification '+store.now()},fields='id'))
+                body={'name':'Job Application Tracker Excel import verification '+store.now()},fields='id'))
             if new['id']==source_id:
                 raise ValueError('Copy returned source identity.')
             config.SPREADSHEET_ID=new['id']

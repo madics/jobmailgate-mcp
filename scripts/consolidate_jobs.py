@@ -145,7 +145,7 @@ def main():
         if args.test_copy:
             drive = sheets_auth.api('drive', 'v3', creds)
             new = sheets.execute(drive.files().copy(fileId=original_id, supportsAllDrives=True,
-                body={'name': 'Job Status consolidation verification ' + store.now()}, fields='id'))
+                body={'name': 'Job Application Tracker consolidation verification ' + store.now()}, fields='id'))
             if new['id'] == original_id:
                 raise ValueError('Copy returned source identity.')
             config.SPREADSHEET_ID = new['id']

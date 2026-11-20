@@ -1,4 +1,4 @@
-# Job Status MCP
+# Job Application Tracker MCP
 
 Za novo okruženje kopirajte `job-status.example.json` u lokalni `job-status.json`.
 Za Google Sheets postavite `backend` na `sheets` i `spreadsheet_id` na ID svog

@@ -4,7 +4,7 @@ from jobtracker import gmail, workbook, store, proposals, matching, agent_flow, 
 from jobtracker.presentation import MessageView
 from jobtracker.tracing import TracedFastMCP
 
-mcp = TracedFastMCP('Job Status', instructions='''
+mcp = TracedFastMCP('Job Application Tracker', instructions='''
 Use list_jobs(companies=[...]) or status='' for blank statuses; paginate with next_offset.
 Search only selected jobs. Examine candidate headers, then read relevant messages with
 read_candidate_messages (default view='clean'). Request view='full' for original bodies,
