@@ -11,6 +11,26 @@ cell = test_sheets.cell
 class BatchWrites(unittest.TestCase):
     setUp = test_sheets.SheetsWorkflow.setUp
 
+    def test_uncertain_legacy_reports_every_remaining_proposal_in_order(self):
+        jobs = self.add_jobs(3)
+        ids = [proposals.create(j['id'], {'job_status':'4 Odbili me','cases':[]}) for j in jobs[:2]]
+        ids.append(batch.create(jobs[2]['id'], {'job_status':'4 Odbili me','cases':[]}))
+        def timeout(pid):
+            with store.connection() as con:
+                con.execute("UPDATE document_proposals SET outcome='uncertain' WHERE proposal_id=?", (pid,))
+            raise TimeoutError('simulated timeout')
+        with patch.object(sheets, '_apply_locked', side_effect=timeout) as write:
+            result = batch.apply_changes(ids)['results']
+        self.assertEqual([r['proposal_id'] for r in result], ids)
+        self.assertEqual([r['state'] for r in result], ['uncertain','not_attempted','not_attempted'])
+        self.assertEqual(write.call_count, 1)
+
+    def test_results_preserve_input_order_when_missing_and_valid_are_mixed(self):
+        pid = batch.create(self.job['id'], self.payload)
+        result = batch.apply_changes([pid, 'missing'])['results']
+        self.assertEqual([r['proposal_id'] for r in result], [pid, 'missing'])
+        self.assertEqual([r['state'] for r in result], ['applied', 'error'])
+
     def test_applied_write_invalidates_run_history_baseline(self):
         jid=self.job['id']
         with store.connection() as con:

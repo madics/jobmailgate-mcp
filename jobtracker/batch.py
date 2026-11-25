@@ -186,7 +186,8 @@ def apply_changes(proposal_ids):
         else:
             with sheets.write_lock():
                 results = apply_sheets(proposal_ids)
-    return {'results': results, 'metrics': measurements}
+    by_id = {result['proposal_id']: result for result in results}
+    return {'results': [by_id[pid] for pid in proposal_ids], 'metrics': measurements}
 
 
 def load_proposals(ids):
@@ -225,11 +226,12 @@ def apply_sheets(ids):
             sheets._apply_locked(row['id'])
             results.append({'proposal_id': row['id'], 'state': 'applied'})
         except Exception as exc:
-            results.append({'proposal_id': row['id'], 'state': 'conflict', 'error': str(exc)})
             with store.connection() as con:
                 unresolved = con.execute("SELECT 1 FROM document_proposals WHERE proposal_id=? AND outcome IN ('sending','uncertain')", (row['id'],)).fetchone()
+            results.append({'proposal_id': row['id'], 'state': 'uncertain' if unresolved else 'conflict', 'error': str(exc)})
             if unresolved:
-                return results + [{'proposal_id': r['id'], 'state': 'not_attempted'} for r in eligible if r not in legacy]
+                reported = {result['proposal_id'] for result in results}
+                return results + [{'proposal_id': r['id'], 'state': 'not_attempted'} for r in eligible if r['id'] not in reported]
     pending = [r for r in eligible if r['version'] == 2]
     while pending:
         current = sheets.working_data(client)

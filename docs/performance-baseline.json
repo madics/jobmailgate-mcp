@@ -1,0 +1,33 @@
+{
+  "discovery_119": {
+    "catalog_reads": 1,
+    "metrics": {
+      "gmail_query_requests": 124,
+      "decoded_response_bytes": 3718,
+      "gmail_query_ms": 7.799999999999989,
+      "gmail_metadata_requests": 1,
+      "gmail_metadata_ms": 0.07,
+      "metadata_cache_hits": 118,
+      "query_cache_hits": 354,
+      "unique_messages": 1,
+      "total_ms": 10210.89
+    },
+    "response_bytes": 17955
+  },
+  "write_55_status_only": {
+    "metrics": {
+      "sheets_read_requests": 13,
+      "decoded_response_bytes": 105000,
+      "sheets_read_ms": 25.530000000000005,
+      "prepare_ms": 241.55999999999995,
+      "sheets_write_requests": 2,
+      "sheets_write_ms": 8.27,
+      "write_verification_ms": 10.760000000000002,
+      "total_ms": 1745.05
+    },
+    "response_bytes": 6054,
+    "states": [
+      "applied"
+    ]
+  }
+}

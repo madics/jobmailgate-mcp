@@ -1,6 +1,14 @@
 .venv/
 __pycache__/
 .pytest_cache/
+.coverage
+htmlcov/
+coverage.xml
+.mypy_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
 .job-status/
 credentials.json
 token.json
