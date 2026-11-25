@@ -1,7 +1,7 @@
 """Agent-led, header-first discovery and application grouping."""
 import json
 import uuid
-from . import config, store, workbook, gmail, header_search, matching
+from . import config, store, workbook, gmail, header_search, matching, mail_cache
 
 MAX_PAGE = 100
 MAX_READ = 50
@@ -42,7 +42,16 @@ def list_headers(job_id, offset=0, limit=50, only_unread=False):
     return {'job_id': job_id, 'total': total, 'candidates': result, 'next_offset': next_offset}
 
 
-def search(job_id, offset=0, limit=50, only_unread=False):
+def search(job_id, offset=0, limit=50, only_unread=False, _session=None):
+    _page(offset, limit)
+    if not isinstance(only_unread, bool):
+        raise ValueError('only_unread must be a boolean')
+    entries, _ = workbook.refresh()
+    with workbook.catalog_scope(entries):
+        return _search_in_catalog(job_id, offset, limit, only_unread, _session)
+
+
+def _search_in_catalog(job_id, offset=0, limit=50, only_unread=False, _session=None):
     _page(offset, limit)
     if not isinstance(only_unread, bool):
         raise ValueError('only_unread must be a boolean')
@@ -56,7 +65,9 @@ def search(job_id, offset=0, limit=50, only_unread=False):
     started = store.now()
     try:
         # Discovery is read-only and requests format=metadata for messages and threads.
-        found = header_search.discover(gmail.service().users(), job, jobs, threads, config.START_DATE)
+        session = _session or {'users': gmail.service().users(), 'queries': {}, 'threads': {}}
+        found = header_search.discover(session['users'], job, jobs, threads, config.START_DATE,
+                                       session['queries'], session['threads'], cache_metadata=True)
         found['candidates'] = [item for item in found['candidates'] if item['metadata']['id'] not in rejected]
         with store.connection() as con:
             con.execute('UPDATE header_candidates SET active=0 WHERE job_id=?', (job_id,))
@@ -79,7 +90,7 @@ def search(job_id, offset=0, limit=50, only_unread=False):
         raise
 
 
-def read_candidates(job_id, message_ids):
+def read_candidates(job_id, message_ids, cache_only=False):
     _ids(message_ids)
     job = workbook.job(job_id)
     with store.connection() as con:
@@ -87,11 +98,18 @@ def read_candidates(job_id, message_ids):
         rejected = {r['message_id'] for r in con.execute("SELECT message_id FROM messages WHERE job_id=? AND state='rejected'", (job_id,))}
     if any(mid not in allowed or mid in rejected for mid in message_ids):
         raise ValueError('All message IDs must be active candidates for this job and not rejected by the user.')
-    endpoint = gmail.service().users().messages()
+    if not isinstance(cache_only, bool):
+        raise ValueError('cache_only must be a boolean')
+    endpoint = None
     result = []
     for mid in message_ids:
-        raw = endpoint.get(userId='me', id=mid, format='full').execute()
-        message = gmail.message_data(raw, lambda m, a: endpoint.attachments().get(userId='me', messageId=m, id=a).execute()['data'])
+        message = mail_cache.get(mid, 'body')
+        if message is None:
+            if cache_only:
+                raise ValueError(f'Original body is not cached for {mid}; cache_only never calls Gmail.')
+            if endpoint is None:
+                endpoint = gmail.service().users().messages()
+            message = mail_cache.body(endpoint, mid, gmail.message_data)
         if any(label in message['label_ids'] for label in ('DRAFT', 'SPAM', 'TRASH')):
             raise ValueError('Message is no longer in the allowed mailbox scope.')
         message['clean_body'] = matching.body_text(message, job)
@@ -142,6 +160,7 @@ def assign(job_id, message_ids, case_id='', label='', source_job_id='', reassign
                     (job_id, mid, source['thread_id'], source['metadata'], 'ambiguous', json.dumps({'agent_assignment':True}), store.now()))
                 con.execute('INSERT OR REPLACE INTO candidate_reads VALUES(?,?,?)', (job_id, mid, store.now()))
             con.execute('INSERT OR REPLACE INTO agent_assignments VALUES(?,?,?,?,?)', (job_id, mid, case_id, source_job_id, store.now()))
+            con.execute('DELETE FROM analysis_receipts WHERE job_id=? AND message_id=?', (job_id, mid))
             con.execute('DELETE FROM deliveries WHERE job_id=? AND message_id=?', (job_id, mid))
             con.execute('INSERT INTO deliveries VALUES(?,?,?,?)', (job_id, mid, case_id, store.now()))
     store.audit('agent_assignment', job_id=job_id, case_id=case_id, source_job_id=source_job_id, message_ids=message_ids, reassignment=reassign)

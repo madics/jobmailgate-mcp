@@ -2,7 +2,7 @@
 import json
 import uuid
 from datetime import date
-from . import config, proposals, sheets, sheets_auth, store, workbook
+from . import batch, config, proposals, sheets, sheets_auth, store, workbook
 
 
 def run():
@@ -52,9 +52,14 @@ def run():
         payload = {'job_status': status, 'cases': [{'id': cid, 'status': status, 'sources': [],
             'applied_date': date.today().isoformat(), 'stages': [{'number': stage,
                 'assigned_date': date.today().isoformat(), 'description': '=MCP verification literal', 'sources': []}]}]}
-        pid = proposals.create(job['id'], payload)
-        proposals.apply(pid)
-        proposals.apply(pid)  # repeated confirmation must not create another row
+        pid = batch.create(job['id'], payload)
+        def apply_checked(proposal_id):
+            result = batch.apply_changes([proposal_id])
+            if any(r['state'] != 'applied' for r in result['results']):
+                raise ValueError('Copy batch failed: ' + json.dumps(result['results']))
+            return result
+        first_result = apply_checked(pid)
+        apply_checked(pid)  # repeated application must not create another row
         after = sheets.snapshot()
         history = workbook.application_history(job['id'])
         ours = [r for r in history if r['values']['ID prijave'] == cid]
@@ -73,12 +78,13 @@ def run():
             raise ValueError('Unrelated job-sheet values or formulas changed.')
         payload['cases'][0]['stages'] = []
         payload.pop('job_status')
-        proposals.apply(proposals.create(job['id'], payload))
+        apply_checked(batch.create(job['id'], payload))
         ours = [r for r in workbook.application_history(job['id']) if r['values']['ID prijave'] == cid]
         if len(ours) != 1:
             raise ValueError('Stage removal/update-by-ID verification failed.')
         report.update(passed=True, existing_formatting_preserved=True, unrelated_values_preserved=True,
-                      repeated_confirmation_verified=True, stage_add_and_clear_verified=True)
+                      repeated_confirmation_verified=True, stage_add_and_clear_verified=True,
+                      group_write_verified=True, first_write_metrics=first_result['metrics'])
     finally:
         config.SPREADSHEET_ID, config.STATE = source_id, source_state
         try:

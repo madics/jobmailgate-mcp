@@ -1,4 +1,4 @@
-"""Staged workbook changes; only a human review endpoint may apply them."""
+"""Proposal validation and legacy writes; V2 writes use the journaled batch layer."""
 import json
 import os
 import shutil
@@ -91,6 +91,14 @@ def sheet_with_headers(wb, name, headers):
     return ws
 
 def apply(proposal_id):
+    with store.connection() as con:
+        modern = con.execute('SELECT 1 FROM proposal_context WHERE proposal_id=? AND version=2', (proposal_id,)).fetchone()
+    if modern:
+        from . import batch
+        result = batch.apply_changes([proposal_id])['results'][0]
+        if result['state'] != 'applied':
+            raise ValueError(result.get('error', 'Proposal was not applied.'))
+        return str(config.STATE)
     if config.BACKEND == 'sheets':
         from . import sheets
         return sheets.apply(proposal_id)

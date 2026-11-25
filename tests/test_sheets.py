@@ -57,13 +57,48 @@ class FakeSheets:
         self.document_id = 'test-document'
         self.batches = []
         self.failure = None
+        self.reads = []
 
     def spreadsheets(self):
         return self
 
     def get(self, **kwargs):
         assert kwargs['spreadsheetId'] == self.document_id
+        self.reads.append(copy.deepcopy(kwargs))
+        if kwargs.get('fields') == 'spreadsheetId,sheets(properties)':
+            return Request(lambda: {'spreadsheetId':self.data['spreadsheetId'], 'sheets':[{'properties':copy.deepcopy(s['properties'])} for s in self.data['sheets']]})
         return Request(lambda: copy.deepcopy(self.data))
+
+    def getByDataFilter(self, **kwargs):
+        assert kwargs['spreadsheetId'] == self.document_id
+        self.reads.append(copy.deepcopy(kwargs))
+        def read():
+            result = {'spreadsheetId': self.data['spreadsheetId'], 'sheets':[]}
+            for source in self.data['sheets']:
+                filters = [f['gridRange'] for f in kwargs['body']['dataFilters'] if f['gridRange']['sheetId'] == source['properties']['sheetId']]
+                if not filters:
+                    continue
+                target = {k:copy.deepcopy(v) for k,v in source.items() if k != 'data'}
+                target['data'] = []
+                cells = sheets.cell_map(source)
+                for grid in filters:
+                    start, end = grid.get('startRowIndex',0), grid.get('endRowIndex', max([r+1 for r,c in cells] or [0]))
+                    left, right = grid.get('startColumnIndex',0), grid.get('endColumnIndex',8)
+                    block = {'startRow':start,'startColumn':left,'rowData':[]}
+                    if 'columnMetadata' in kwargs['fields']:
+                        block['columnMetadata'] = copy.deepcopy(source.get('data',[{}])[0].get('columnMetadata',[]))
+                    for r in range(start,end):
+                        values = []
+                        for c in range(left,right):
+                            value = copy.deepcopy(cells.get((r,c),{}))
+                            if 'userEnteredFormat' not in kwargs['fields']:
+                                value = {k:v for k,v in value.items() if k in ('userEnteredValue','effectiveValue','hyperlink')}
+                            values.append(value)
+                        block['rowData'].append({'values':values})
+                    target['data'].append(block)
+                result['sheets'].append(target)
+            return result
+        return Request(read)
 
     def batchUpdate(self, **kwargs):
         assert kwargs['spreadsheetId'] == self.document_id
@@ -82,7 +117,7 @@ class FakeSheets:
                 by_id[s['properties']['sheetId']] = s
             elif 'updateCells' in req:
                 q = req['updateCells']
-                assert q['fields'] == 'userEnteredValue'
+                assert q['fields'] in ('userEnteredValue', 'userEnteredFormat.textFormat.link')
                 s = by_id[q['start']['sheetId']]
                 rows = s['data'][0]['rowData']
                 r, c = q['start']['rowIndex'], q['start']['columnIndex']
@@ -93,8 +128,22 @@ class FakeSheets:
                 while len(values) < c + len(incoming):
                     values.append({})
                 for n, v in enumerate(incoming):
-                    values[c+n]['userEnteredValue'] = copy.deepcopy(v['userEnteredValue'])
-                    values[c+n].pop('effectiveValue', None)
+                    target = values[c+n]
+                    if q['fields'] == 'userEnteredValue':
+                        target['userEnteredValue'] = copy.deepcopy(v['userEnteredValue'])
+                        target.pop('effectiveValue', None)
+                        text = v['userEnteredValue'].get('stringValue', '')
+                        link = {'uri': 'http://' + text} if text.endswith('.io') else None
+                    else:
+                        link = v.get('userEnteredFormat', {}).get('textFormat', {}).get('link')
+                    if link:
+                        target.setdefault('userEnteredFormat', {}).setdefault('textFormat', {})['link'] = copy.deepcopy(link)
+                    else:
+                        target.get('userEnteredFormat', {}).get('textFormat', {}).pop('link', None)
+                        if target.get('userEnteredFormat', {}).get('textFormat') == {}:
+                            target['userEnteredFormat'].pop('textFormat')
+                        if target.get('userEnteredFormat') == {}:
+                            target.pop('userEnteredFormat')
             elif 'appendDimension' in req:
                 q = req['appendDimension']
                 by_id[q['sheetId']]['properties']['gridProperties']['rowCount'] += q['length']
@@ -140,6 +189,36 @@ class SheetsWorkflow(unittest.TestCase):
             {'id': 'case1', 'status': '1 U toku', 'applied_date': '2026-11-01', 'sources': ['m1'],
              'stages': [{'number': 1, 'assigned_date': '2026-11-02', 'description': '=HYPERLINK("evil")', 'sources': ['m1']}]},
             {'id': 'case2', 'status': '3 Cekam', 'sources': ['m2']}]}
+
+    def test_new_managed_sheets_copy_visual_styles_without_source_hyperlinks(self):
+        source = self.api.data['sheets'][0]['data'][0]['rowData'][1]['values'][2]
+        source['userEnteredFormat'] = {'textFormat': {
+            'bold': True, 'link': {'uri': 'https://example.test/unrelated-job'}}}
+        original = copy.deepcopy(source)
+        plan = sheets.prepare(self.api.data, self.job, self.payload)
+        styles = [item['repeatCell']['cell']['userEnteredFormat']
+                  for item in plan['requests'] if 'repeatCell' in item]
+        self.assertTrue(any(style.get('textFormat', {}).get('bold') for style in styles))
+        self.assertTrue(all('link' not in style.get('textFormat', {}) for style in styles))
+        self.assertEqual(source, original)
+
+    def test_value_updates_preserve_existing_hyperlinks(self):
+        target = self.api.data['sheets'][0]['data'][0]['rowData'][1]['values'][3]
+        target['userEnteredFormat']['textFormat']['link'] = {'uri': 'https://example.test/keep'}
+        before = copy.deepcopy(target['userEnteredFormat'])
+        proposals.apply(proposals.create(self.job['id'], self.payload))
+        self.assertEqual(sheets.cell_map(self.api.data['sheets'][0])[1, 3]['userEnteredFormat'], before)
+
+    def test_domain_text_does_not_add_automatic_hyperlink_formatting(self):
+        self.payload['cases'][0]['note'] = 'BlueGrid.io'
+        proposals.apply(proposals.create(self.job['id'], self.payload))
+        before = sheets.formatting(self.api.data)
+        proposals.apply(proposals.create(self.job['id'], self.payload))
+        self.assertEqual(sheets.formatting(self.api.data), before)
+        history = workbook.application_history(self.job['id'])
+        self.assertEqual(next(row for row in history if row['sheet'] == 'Prijave')['values']['Napomena'], 'BlueGrid.io')
+        managed = next(sheet for sheet in self.api.data['sheets'] if sheet['properties']['title'] == 'Prijave')
+        self.assertNotIn('link', sheets.cell_map(managed)[1, 7].get('userEnteredFormat', {}).get('textFormat', {}))
 
     def test_reads_fixed_sheet_id_even_after_rename(self):
         self.api.data['sheets'][0]['properties']['title'] = 'Renamed'
@@ -196,8 +275,13 @@ class SheetsWorkflow(unittest.TestCase):
             staged = await server.mcp.call_tool('propose_excel_changes', {
                 'job_id': self.job['id'], 'proposal_json': json.dumps(self.payload)})
             self.assertFalse(staged.isError)
-            self.assertEqual(staged.structuredContent['state'], 'awaiting_human_review')
+            self.assertEqual(staged.structuredContent['state'], 'ready_to_apply')
             self.assertEqual(self.api.batches, [])
+            applied = await server.mcp.call_tool('apply_changes', {'proposal_ids':[staged.structuredContent['proposal_id']]})
+            self.assertFalse(applied.isError)
+            self.assertEqual(applied.structuredContent['results'][0]['state'],'applied')
+            self.assertEqual(applied.structuredContent['trace']['metrics']['sheets_write_requests'],1)
+            self.assertEqual(len(self.api.batches), 1)
         asyncio.run(exercise())
 
     def test_bad_headers_and_ambiguous_job_sheets(self):

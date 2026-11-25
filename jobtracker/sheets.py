@@ -1,4 +1,4 @@
-"""Fixed-document Sheets storage. Existing cell formatting is never written."""
+"""Fixed-document Sheets storage with targeted, presentation-preserving updates."""
 import copy
 import hashlib
 import json
@@ -6,7 +6,7 @@ import re
 from contextlib import contextmanager
 from filelock import FileLock, Timeout
 from googleapiclient.errors import HttpError
-from . import config, store
+from . import config, store, metrics
 
 FIELDS = ('spreadsheetId,properties,namedRanges,developerMetadata,sheets(properties,basicFilter,filterViews,'
           'conditionalFormats,bandedRanges,merges,protectedRanges,tables,charts,slicers,developerMetadata,'
@@ -43,7 +43,8 @@ def execute(request):
 
 def service():
     from .sheets_auth import api
-    return api('sheets', 'v4')
+    from . import clients
+    return clients.get('sheets', lambda: api('sheets', 'v4'))
 
 
 def fetch(client=None):
@@ -52,6 +53,78 @@ def fetch(client=None):
         spreadsheetId=config.SPREADSHEET_ID, includeGridData=True, fields=FIELDS))
     if data.get('spreadsheetId') != config.SPREADSHEET_ID:
         raise ValueError('Google returned a different document; access refused.')
+    return data
+
+
+VALUE_FIELDS = ('spreadsheetId,sheets(properties,merges,data(startRow,startColumn,'
+                'rowData(values(userEnteredValue,effectiveValue,hyperlink))))')
+STYLE_FIELDS = ('spreadsheetId,sheets(properties,merges,data(startRow,startColumn,'
+                'rowData(values(userEnteredValue,effectiveValue,hyperlink,userEnteredFormat,'
+                'dataValidation,note,textFormatRuns,chipRuns)),columnMetadata(pixelSize)))')
+
+
+def filtered(client, ranges, fields=VALUE_FIELDS):
+    with metrics.measure('sheets_read'):
+        metrics.add('sheets_read_requests')
+        result = metrics.response_size(execute(client.spreadsheets().getByDataFilter(
+            spreadsheetId=config.SPREADSHEET_ID,
+            body={'includeGridData': True, 'dataFilters': [{'gridRange': r} for r in ranges]}, fields=fields)))
+    if result.get('spreadsheetId') != config.SPREADSHEET_ID:
+        raise ValueError('Google returned a different document; access refused.')
+    return result
+
+
+def catalog_data(client=None):
+    return filtered(client or service(), [{'sheetId': binding()['sheet_id'], 'startColumnIndex': 0, 'endColumnIndex': 4}])
+
+
+def working_data(client=None):
+    client = client or service()
+    with metrics.measure('sheets_read'):
+        metrics.add('sheets_read_requests')
+        meta = metrics.response_size(execute(client.spreadsheets().get(
+            spreadsheetId=config.SPREADSHEET_ID, fields='spreadsheetId,sheets(properties)')))
+    if meta.get('spreadsheetId') != config.SPREADSHEET_ID:
+        raise ValueError('Google returned a different document; access refused.')
+    sid = binding()['sheet_id']
+    selected = [s for s in meta.get('sheets', []) if s['properties']['sheetId'] == sid or managed_name(s['properties']['title'])]
+    if not any(s['properties']['sheetId'] == sid for s in selected):
+        raise ValueError('The bound job sheet was removed; no write is allowed.')
+    data = filtered(client, [{'sheetId': s['properties']['sheetId'], 'startColumnIndex': 0,
+                            'endColumnIndex': 4 if s['properties']['sheetId'] == sid else 8} for s in selected])
+    validate_document(data)
+    return data
+
+
+def target_presentation(data, jobs_payloads, client=None):
+    """Read presentation only for cells to be written and main-sheet style templates."""
+    main = main_sheet(data)
+    sid = main['properties']['sheetId']
+    ranges = [{'sheetId': sid, 'startRowIndex': 0, 'endRowIndex': 2, 'startColumnIndex': 0, 'endColumnIndex': 4}]
+    for job, payload in jobs_payloads:
+        if payload.get('job_status'):
+            ranges.append({'sheetId': sid, 'startRowIndex': job['row']-1, 'endRowIndex': job['row'], 'startColumnIndex': 3, 'endColumnIndex': 4})
+        ids = {c['id'] for c in payload['cases']}
+        for sheet in data['sheets']:
+            if not managed_name(sheet['properties']['title']):
+                continue
+            records = sheet_rows(sheet, 8)
+            for index, row in enumerate(records[1:], 1):
+                if row[0] in ids:
+                    ranges.append({'sheetId': sheet['properties']['sheetId'], 'startRowIndex': index,
+                                   'endRowIndex': index+1, 'startColumnIndex': 0, 'endColumnIndex': 8})
+            # Append targets can already have formatting even when their values are empty.
+            count = sum(c['id'] not in {r[0] for r in records[1:]} for c in payload['cases'])
+            if count:
+                ranges.append({'sheetId': sheet['properties']['sheetId'], 'startRowIndex': max(len(records), 1),
+                               'endRowIndex': min(sheet['properties']['gridProperties']['rowCount'], max(len(records), 1)+sum(len(p['cases']) for _, p in jobs_payloads)),
+                               'startColumnIndex': 0, 'endColumnIndex': 8})
+    ranges = list({json.dumps(r, sort_keys=True): r for r in ranges if r.get('endRowIndex', 1) > r.get('startRowIndex', 0)}.values())
+    styles = filtered(client or service(), ranges, STYLE_FIELDS)
+    by_id = {s['properties']['sheetId']: s for s in data['sheets']}
+    for source in styles.get('sheets', []):
+        dest = by_id[source['properties']['sheetId']]
+        dest.setdefault('data', []).extend(source.get('data', []))
     return data
 
 
@@ -194,7 +267,7 @@ def digest(data):
 
 
 def rows(data=None):
-    data = snapshot() if data is None else data
+    data = catalog_data() if data is None else data
     sheet = main_sheet(data)
     records = sheet_rows(sheet, 4)
     cells = cell_map(sheet)
@@ -205,7 +278,7 @@ def rows(data=None):
 
 def application_history(job_id):
     result = []
-    for s in snapshot().get('sheets', []):
+    for s in working_data().get('sheets', []):
         if managed_name(s['properties']['title']):
             records = sheet_rows(s, 8)
             result.extend({'sheet': s['properties']['title'], 'values': dict(zip(records[0], r))}
@@ -243,6 +316,13 @@ def prepare(data, job, payload):
         typed = [{'userEnteredValue': entered(v)} for v in values]
         requests.append({'updateCells': {'start': {'sheetId': sid, 'rowIndex': r, 'columnIndex': c},
                                         'rows': [{'values': typed}], 'fields': 'userEnteredValue'}})
+        links = []
+        for index in range(len(values)):
+            previous_link = cells.get((r, c+index), {}).get('userEnteredFormat', {}).get('textFormat', {}).get('link')
+            text_format = {'link': copy.deepcopy(previous_link)} if previous_link else {}
+            links.append({'userEnteredFormat': {'textFormat': text_format}})
+        requests.append({'updateCells': {'start': {'sheetId': sid, 'rowIndex': r, 'columnIndex': c},
+                                        'rows': [{'values': links}], 'fields': 'userEnteredFormat.textFormat.link'}})
         writes.append({'sheet_id': sid, 'row': r, 'column': c, 'values': [entered(v) for v in values]})
 
     def get_sheet(name):
@@ -250,7 +330,7 @@ def prepare(data, job, payload):
             return by_name[name]
         sid = max(used, default=0) + 1
         used.add(sid)
-        row_count = max(1000, len(payload['cases']) + 1)
+        row_count = max(2, len(payload['cases']) + 1)
         props = {'sheetId': sid, 'title': name, 'gridProperties': {'rowCount': row_count, 'columnCount': 8, 'frozenRowCount': 1}}
         s = {'properties': props, 'data': []}
         by_name[name] = s
@@ -260,12 +340,13 @@ def prepare(data, job, payload):
         source = cell_map(main)
         for c in range(8):
             for r in (0, 1):
-                fmt = source.get((r, min(c, 3)), {}).get('userEnteredFormat', {})
+                fmt = copy.deepcopy(source.get((r, min(c, 3)), {}).get('userEnteredFormat', {}))
+                fmt.get('textFormat', {}).pop('link', None)
                 if fmt:
                     requests.append({'repeatCell': {'range': {'sheetId': sid, 'startRowIndex': r,
                         'endRowIndex': 1 if r == 0 else row_count, 'startColumnIndex': c, 'endColumnIndex': c+1},
                         'cell': {'userEnteredFormat': fmt}, 'fields': 'userEnteredFormat'}})
-        widths = main.get('data', [{}])[0].get('columnMetadata', [])
+        widths = next((b['columnMetadata'] for b in main.get('data', []) if b.get('columnMetadata')), [])
         for c in range(8):
             width = widths[c].get('pixelSize', 175) if c < len(widths) else 175
             requests.append({'updateDimensionProperties': {'range': {'sheetId': sid, 'dimension': 'COLUMNS',
@@ -310,6 +391,16 @@ def prepare(data, job, payload):
             requests.append({'appendDimension': {'sheetId': s['properties']['sheetId'], 'dimension': 'ROWS',
                                                  'length': needed - capacity}})
         for i, (_, record) in enumerate(new):
+            if next_row + i >= capacity:
+                source = cell_map(main)
+                for column in range(8):
+                    fmt = copy.deepcopy(source.get((1, min(column, 3)), {}).get('userEnteredFormat', {}))
+                    fmt.get('textFormat', {}).pop('link', None)
+                    if fmt:
+                        requests.append({'repeatCell': {'range': {'sheetId': s['properties']['sheetId'],
+                            'startRowIndex': next_row+i, 'endRowIndex': next_row+i+1,
+                            'startColumnIndex': column, 'endColumnIndex': column+1},
+                            'cell': {'userEnteredFormat': fmt}, 'fields': 'userEnteredFormat'}})
             write(s, next_row + i, 0, record)
     return {'requests': requests, 'writes': writes, 'additions': additions}
 
