@@ -1,4 +1,4 @@
-"""Local setup, MCP serving and human review commands."""
+"""Local setup, MCP serving and optional review commands."""
 import argparse
 
 
@@ -11,7 +11,7 @@ def main():
         "sheets-auth": "Authorize the configured Google Sheets document",
         "sheets-check": "Validate Google Sheets access without writes",
         "sheets-verify": "Create and modify a test copy to verify Sheets writes",
-        "review": "Open the local interface for human approval",
+        "review": "Open the optional local review and correction interface",
     }.items():
         commands.add_parser(name, help=help_text)
     args = parser.parse_args()

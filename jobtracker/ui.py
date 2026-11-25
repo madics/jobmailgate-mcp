@@ -17,12 +17,17 @@ port = int(os.environ.get('JOB_STATUS_REVIEW_PORT', '8765'))
 
 TEMPLATE = '''<!doctype html><html lang="sr"><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Job Application Tracker — pregled</title>
 <style>body{font:16px system-ui;max-width:1100px;margin:2rem auto;padding:0 1rem;color:#17212b}article,section{border:1px solid #cbd4dd;padding:1rem;margin:1rem 0;border-radius:.5rem}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f3f5f7;padding:1rem}button,input,select{font:inherit;padding:.4rem}label{display:block;margin:.6rem 0}small{color:#566}details{margin:.5rem 0}</style>
-<h1>Pregled prijava</h1><p>Agent pregleda zaglavlja kandidata i sam analizira odabrane mejlove. Izmene tabele zahtevaju tvoju potvrdu.</p>
+<h1>Pregled prijava</h1><p>Agent analizira odabrane mejlove i može upisati validirane izmene bez dodatne potvrde. Ovaj pregled i ručne ispravke su opcioni.</p>
 {% if error %}<p role="alert">{{error}}</p>{% endif %}
 {% if inactive %}<h2>Oglasi koji više nisu prepoznati</h2><p>Ako je neki oglas izmenjen, izaberite njegov novi red tek nakon što proverite da su to isti oglas.</p>{% for j in inactive %}<form method="post" action="{{url_for('reconcile')}}"><input type="hidden" name="key" value="{{key}}"><input type="hidden" name="old_id" value="{{j.id}}"><label>{{j.company}} — {{j.title}} → <select name="new_id" required><option value="">Izaberite novi red</option>{% for new in identity_options %}<option value="{{new.id}}">{{new.company}} — {{new.title}} (red {{new.row}})</option>{% endfor %}</select></label><button>Potvrdi da je isti oglas</button></form>{% endfor %}{% endif %}
 {% if choices %}<form method="get" action="{{url_for('index')}}"><input type="hidden" name="key" value="{{key}}"><label>Izaberi oglas za pregled <select name="job_id">{% for option in choices %}<option value="{{option.id}}" {% if option.id == selected_id %}selected{% endif %}>{{option.company}} — {{option.title}} (red {{option.row}})</option>{% endfor %}</select></label><button>Prikaži oglas</button></form>{% else %}<p>Još nema pretraženih oglasa.</p>{% endif %}
 {% for job in jobs %}<article><h2>{{job.company}} — {{job.title}}</h2><p>Trenutni status u tabeli: {{job.status or 'nije upisan'}} · red {{job.row}} · {% if job.scanned %}pretraga obavljena{% else %}pretraga nije obavljena{% endif %}</p>
 {% if job.header_count %}<p>Agentu je dostupno {{job.header_count}} zaglavlja kandidata; povezano sa prijavama: {{job.agent_count}}.</p>{% endif %}
+<details><summary>Istorija obrada i upisa</summary>
+{% for run in job.runs %}<p>Obrada {{run.created_at}}: {{run.state}}{% if run.error %} — {{run.error}}{% endif %}</p>{% endfor %}
+{% for item in job.proposal_history %}<p>Predlog {{item.created_at}}: {{item.state}}</p>{% endfor %}
+{% for item in job.write_history %}<p>Grupni upis {{item.created_at}}: {{item.outcome}} · {{item.id}}</p>{% endfor %}
+</details>
 {% if job.excluded_count %}<p>{{job.excluded_count}} ranijih kandidata bez utvrđene veze je sklonjeno iz pregleda. {% if show_excluded %}<a href="{{url_for('index', key=key, job_id=job.id)}}">Sakrij ih</a>{% else %}<a href="{{url_for('index', key=key, job_id=job.id, show_excluded=1)}}">Prikaži ih</a>{% endif %}</p>{% endif %}
 {% if job.messages %}<form method="post" action="{{url_for('review')}}"><input type="hidden" name="key" value="{{key}}"><input type="hidden" name="job_id" value="{{job.id}}">
 <p>Ovo su ranije sačuvani kandidati iz prethodnog režima pregleda. Po želji ih možete ručno povezati; u novom režimu agent sam razvrstava novopronađene kandidate.</p>
@@ -48,7 +53,7 @@ def guard():
 def index():
     all_jobs, inactive = workbook.refresh()
     with store.connection() as con:
-        visible_ids = {row['job_id'] for row in con.execute('SELECT job_id FROM scans WHERE completed_at IS NOT NULL UNION SELECT job_id FROM messages UNION SELECT job_id FROM proposals')}
+        visible_ids = {row['job_id'] for row in con.execute('SELECT job_id FROM scans WHERE completed_at IS NOT NULL UNION SELECT job_id FROM messages UNION SELECT job_id FROM proposals UNION SELECT job_id FROM run_jobs')}
         choices = [j for j in all_jobs if j['id'] in visible_ids]
         selected_id = request.args.get('job_id') or (choices[0]['id'] if choices else None)
         if selected_id and not any(j['id'] == selected_id for j in choices):
@@ -60,6 +65,9 @@ def index():
             job['agent_count'] = con.execute('SELECT count(*) AS n FROM agent_assignments WHERE job_id=?', (job['id'],)).fetchone()['n']
             job['cases'] = [dict(r) for r in con.execute('SELECT * FROM cases WHERE job_id=? ORDER BY created_at', (job['id'],))]
             job['proposals'] = [dict(r) for r in con.execute("SELECT p.*,d.outcome FROM proposals p LEFT JOIN document_proposals d ON p.id=d.proposal_id WHERE p.job_id=? AND p.state='pending'", (job['id'],))]
+            job['runs'] = [dict(r) for r in con.execute('SELECT r.state,r.error,o.created_at FROM run_jobs r JOIN operation_runs o ON o.id=r.run_id WHERE r.job_id=? ORDER BY o.created_at DESC LIMIT 20', (job['id'],))]
+            job['proposal_history'] = [dict(r) for r in con.execute('SELECT id,state,created_at FROM proposals WHERE job_id=? ORDER BY created_at DESC LIMIT 20', (job['id'],))]
+            job['write_history'] = [dict(r) for r in con.execute('SELECT b.id,b.outcome,b.created_at FROM write_batches b JOIN json_each(b.proposal_ids) j JOIN proposals p ON p.id=j.value WHERE p.job_id=? ORDER BY b.created_at DESC LIMIT 20', (job['id'],))]
             job['messages'] = []
             for r in con.execute('SELECT m.*,a.classification,a.signals,a.version FROM messages m LEFT JOIN candidate_assessments a ON a.job_id=m.job_id AND a.message_id=m.message_id WHERE m.job_id=? ORDER BY json_extract(m.snapshot,\'$.internal_date\')', (job['id'],)):
                 msg = json.loads(r['snapshot'])

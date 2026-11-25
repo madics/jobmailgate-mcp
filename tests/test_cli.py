@@ -42,9 +42,10 @@ class CommandLine(unittest.TestCase):
                         await session.initialize()
                         result = await session.list_tools()
                         names = {tool.name for tool in result.tools}
-                        self.assertEqual(len(names), 11)
+                        self.assertEqual(len(names), 14)
                         self.assertIn("search_job", names)
                         self.assertIn("propose_excel_changes", names)
+                        self.assertTrue({'search_jobs','complete_job_analysis','apply_changes'} <= names)
         asyncio.run(asyncio.wait_for(exercise(), timeout=30))
 
 

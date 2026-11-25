@@ -1,7 +1,7 @@
 [project]
 name = "job-application-tracker-mcp"
 version = "0.1.0"
-description = "Local, human-reviewed Gmail job application MCP server"
+description = "Local Gmail job application MCP server with scoped search and validated batch updates"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
