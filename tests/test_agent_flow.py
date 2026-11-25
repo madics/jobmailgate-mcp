@@ -31,28 +31,9 @@ class FakeUsers:
         return FakeRequest(raw)
 
 
-class AgentFlow(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        root = Path(self.tmp.name)
-        book = root / 'jobs.xlsx'
-        wb = Workbook()
-        wb.active.append(['Firma', 'Naslov oglasa ili rola', 'Direktan link', 'Status'])
-        wb.active.append(['Acme', 'Software Engineer', 'https://example.com/jobs/1234567890', '3 Cekam'])
-        wb.active.append(['Acme', 'Platform Engineer', 'https://example.com/jobs/2234567890', '3 Cekam'])
-        wb.save(book)
-        self.patches = [patch.object(config, 'BACKEND', 'xlsx'), patch.object(config, 'WORKBOOK', book), patch.object(config, 'STATE', root/'state'),
-                        patch.object(config, 'LOG', root/'log'), patch.object(config, 'START_DATE', '')]
-        for p in self.patches: p.start()
-        self.jobs = workbook.refresh()[0]
-        self.api = FakeUsers()
-        self.service = patch.object(gmail, 'service', return_value=self.api)
-        self.service.start()
+from helpers.gmail import AgentFixture
+class AgentFlow(AgentFixture, unittest.TestCase):
 
-    def tearDown(self):
-        self.service.stop()
-        for p in reversed(self.patches): p.stop()
-        self.tmp.cleanup()
 
     def test_header_first_full_message_and_agent_assignment(self):
         job_id = self.jobs[0]['id']

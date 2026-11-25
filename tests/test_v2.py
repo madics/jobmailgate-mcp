@@ -9,7 +9,9 @@ from jobtracker.mcp_server import create_server
 import test_sheets
 
 
-class Contracts(test_sheets.SheetsWorkflow):
+from helpers.sheets import SheetsFixture
+
+class Contracts(SheetsFixture, unittest.TestCase):
     def test_v1_v2_expose_distinct_interfaces(self):
         async def exercise():
             v1 = {tool.name for tool in await create_server('v1').list_tools()}

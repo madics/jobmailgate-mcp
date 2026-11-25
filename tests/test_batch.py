@@ -5,11 +5,13 @@ import unittest
 from unittest.mock import patch
 from jobtracker import batch, config, mail_cache, proposals, runs, sheets, store, workbook
 import test_sheets
+from jobtracker.adapters import sheets_writer as sheet_writer
 cell = test_sheets.cell
 
 
-class BatchWrites(unittest.TestCase):
-    setUp = test_sheets.SheetsWorkflow.setUp
+from helpers.sheets import SheetsFixture
+
+class BatchWrites(SheetsFixture, unittest.TestCase):
 
     def test_uncertain_legacy_reports_every_remaining_proposal_in_order(self):
         jobs = self.add_jobs(3)
@@ -133,7 +135,7 @@ class BatchWrites(unittest.TestCase):
         ids=[batch.create(self.job['id'],self.payload) for _ in range(2)]
         with self.assertRaisesRegex(ValueError,'one proposal'):
             batch.apply_changes(ids)
-        with patch.object(batch,'MAX_BYTES',1):
+        with patch.object(sheet_writer,'MAX_BYTES',1):
             result=batch.apply_changes(ids[:1])
         self.assertEqual(result['results'][0]['state'],'error')
         self.assertFalse(self.api.batches)
@@ -173,12 +175,12 @@ class BatchWrites(unittest.TestCase):
 
     def test_recovery_after_process_exit_does_not_write_again(self):
         pid=batch.create(self.job['id'],self.payload)
-        original=batch.finish_batch
+        original=sheet_writer.finish_batch
         def interrupted(bid,ids,outcome):
             if outcome=='applied':
                 raise SystemExit('simulated process exit after API commit')
             return original(bid,ids,outcome)
-        with patch.object(batch,'finish_batch',side_effect=interrupted):
+        with patch.object(sheet_writer,'finish_batch',side_effect=interrupted):
             with self.assertRaises(SystemExit):
                 batch.apply_changes([pid])
         result=batch.apply_changes([pid])

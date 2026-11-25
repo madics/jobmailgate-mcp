@@ -2,12 +2,10 @@ import json
 import unittest
 from unittest.mock import patch
 from jobtracker import agent_flow, batch, config, gmail, mail_cache, runs, store, workbook
-import test_agent_flow
+from helpers.gmail import AgentFixture
 
 
-class PersistedAnalysis(unittest.TestCase):
-    setUp = test_agent_flow.AgentFlow.setUp
-    tearDown = test_agent_flow.AgentFlow.tearDown
+class PersistedAnalysis(AgentFixture, unittest.TestCase):
 
     def prepare(self):
         jid = self.jobs[0]['id']

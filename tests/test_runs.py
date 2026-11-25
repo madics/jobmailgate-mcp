@@ -3,12 +3,10 @@ import unittest
 from unittest.mock import patch
 from openpyxl import load_workbook
 from jobtracker import agent_flow, batch, config, mail_cache, matching, runs, store, ui, workbook
-import test_agent_flow
+from helpers.gmail import AgentFixture, FakeRequest
 
 
-class DiscoveryRuns(unittest.TestCase):
-    setUp=test_agent_flow.AgentFlow.setUp
-    tearDown=test_agent_flow.AgentFlow.tearDown
+class DiscoveryRuns(AgentFixture, unittest.TestCase):
 
     def irrelevant(self):
         return json.dumps({'irrelevant':[{'message_id':'m1','reason':'No recruitment facts in this fixture message.'}]})
@@ -154,7 +152,7 @@ class DiscoveryRuns(unittest.TestCase):
         def get(**kwargs):
             if kwargs.get('format')=='minimal':
                 self.api.calls.append(('get',kwargs))
-                return test_agent_flow.FakeRequest({'messages':[{'id':'m1','labelIds':['INBOX']}]})
+                return FakeRequest({'messages':[{'id':'m1','labelIds':['INBOX']}]})
             return original(**kwargs)
         self.api.calls.clear()
         with patch.object(self.api,'get',side_effect=get):

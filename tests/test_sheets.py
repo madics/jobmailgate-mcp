@@ -165,30 +165,8 @@ class FakeSheets:
         return {}
 
 
-class SheetsWorkflow(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        root = Path(self.tmp.name)
-        self.api = FakeSheets()
-        patches = [patch.object(config, 'BACKEND', 'sheets'), patch.object(config, 'SPREADSHEET_ID', 'test-document'),
-                   patch.object(config, 'STATE', root / 'state'), patch.object(config, 'AUTH', root / 'auth'),
-                   patch.object(config, 'LOG', root / 'log'), patch.object(sheets, 'service', return_value=self.api)]
-        for p in patches:
-            p.start()
-            self.addCleanup(p.stop)
-        self.addCleanup(self.tmp.cleanup)
-        sheets.save_binding(sheets.discover_binding(self.api.data))
-        self.job = workbook.refresh()[0][0]
-        with store.connection() as con:
-            con.execute('INSERT INTO cases VALUES(?,?,?,?)', ('case1', self.job['id'], 'First', store.now()))
-            con.execute('INSERT INTO cases VALUES(?,?,?,?)', ('case2', self.job['id'], 'Second', store.now()))
-            for cid, mid in [('case1', 'm1'), ('case2', 'm2')]:
-                con.execute('INSERT INTO messages VALUES(?,?,?,?,?,?)',
-                            (self.job['id'], mid, 'thread', 'approved', cid, '{}'))
-        self.payload = {'job_status': '1 U toku', 'cases': [
-            {'id': 'case1', 'status': '1 U toku', 'applied_date': '2026-11-01', 'sources': ['m1'],
-             'stages': [{'number': 1, 'assigned_date': '2026-11-02', 'description': '=HYPERLINK("evil")', 'sources': ['m1']}]},
-            {'id': 'case2', 'status': '3 Cekam', 'sources': ['m2']}]}
+from helpers.sheets import SheetsFixture
+class SheetsWorkflow(SheetsFixture, unittest.TestCase):
 
     def test_new_managed_sheets_copy_visual_styles_without_source_hyperlinks(self):
         source = self.api.data['sheets'][0]['data'][0]['rowData'][1]['values'][2]
