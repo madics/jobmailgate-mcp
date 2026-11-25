@@ -1,3 +1,5 @@
+from jobtracker.domain.errors import ResourceNotFoundError
+from typing import Any, Callable, Iterator
 from jobtracker.adapters import sql
 import hashlib
 import re
@@ -6,31 +8,32 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from jobtracker import config, store
 
-CATALOG = ContextVar('catalog_snapshot', default=None)
+CATALOG: ContextVar[list[dict[str, Any]] | None] = ContextVar('catalog_snapshot', default=None)
 
 
 @contextmanager
-def catalog_scope(entries):
+def catalog_scope(entries: Any) -> Iterator[Any]:
     token = CATALOG.set(entries)
     try:
         yield
     finally:
         CATALOG.reset(token)
 
-def fingerprint():
+def fingerprint() -> str:
     from jobtracker.adapters.backends import backend
     return backend().fingerprint()
 
-def rows():
+def rows() -> Any:
     from jobtracker.adapters.backends import backend
     return backend().read_catalog()
 
-def norm(value):
+def norm(value: Any) -> str:
     return re.sub(r'\s+', ' ', value.strip()).casefold()
 
-def refresh():
-    if CATALOG.get() is not None:
-        return CATALOG.get(), []
+def refresh() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    snapshot = CATALOG.get()
+    if snapshot is not None:
+        return snapshot, []
     entries = rows()
     keys = [(norm(r['company']), norm(r['title']), norm(r['url'])) for r in entries]
     if len(keys) != len(set(keys)):
@@ -47,14 +50,14 @@ def refresh():
         inactive = [dict(row) for row in con.execute(sql.CATALOG_REFRESH_SELECT_2)]
     return entries, inactive
 
-def job(job_id):
+def job(job_id: str) -> dict[str, Any]:
     entries, _ = refresh()
     found = [r for r in entries if r['id'] == job_id]
     if len(found) != 1:
-        raise ValueError('Job not found in current workbook or needs identity reconciliation.')
+        raise ResourceNotFoundError('Job not found in current workbook or needs identity reconciliation.')
     return found[0]
 
-def reconcile(old_id, new_id):
+def reconcile(old_id: Any, new_id: Any) -> Any:
     """Human-confirmed identity change; preserve the old id and all history."""
     entries, _ = refresh()
     target = next((r for r in entries if r['id'] == new_id), None)
@@ -72,7 +75,7 @@ def reconcile(old_id, new_id):
                     (target['company'], target['title'], target['url'], target['row'], old_id))
     store.audit('identity_reconciled', old_id=old_id, replaced_id=new_id, new_job=target)
 
-def application_history(job_id):
+def application_history(job_id: str) -> Any:
     job(job_id)
     from jobtracker.adapters.backends import backend
     return backend().read_history(job_id)

@@ -11,6 +11,17 @@ from jobtracker.settings import Settings
 
 
 class Architecture(unittest.TestCase):
+    def test_injected_provider_and_clock_are_used(self):
+        from jobtracker import clients, store
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Settings.load(environ={'LOCALAPPDATA':directory}, cwd=Path(directory))
+            sentinel = object()
+            now = datetime(2026, 1, 1, tzinfo=timezone.utc)
+            app = create_application(settings, clock=lambda:now, providers={'gmail':lambda:sentinel})
+            with app.scope():
+                self.assertIs(clients.get('gmail',lambda:self.fail('unexpected real provider')),sentinel)
+                self.assertEqual(store.now(),now.isoformat())
+
     def test_domain_has_no_provider_or_storage_imports(self):
         root = Path(__file__).resolve().parents[1] / 'jobtracker'
         forbidden = ('sqlite3', 'flask', 'openpyxl', 'google', 'jobtracker.adapters', 'jobtracker.application')

@@ -84,6 +84,9 @@ class ExcelBackend:
             excel_writer.recover_excel()
 
 
-def backend() -> Any:
-    # Concrete Sheets locate() is used only while preparing its provider document.
+def backend() -> TableBackend:
+    from jobtracker.runtime import CURRENT
+    app = CURRENT.get()
+    if app is not None and app.settings.backend == config.BACKEND:
+        return app.table
     return SheetsBackend() if config.BACKEND == 'sheets' else ExcelBackend()

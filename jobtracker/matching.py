@@ -3,6 +3,7 @@
 Classification is a review aid, never a grant of access. No model reads pending
 messages; only the local review interface can display their contents.
 """
+from typing import Any, Callable, Iterator
 import html
 import re
 import unicodedata
@@ -11,15 +12,15 @@ from urllib.parse import parse_qs, unquote, urlparse
 
 VERSION = 3
 
-def normalized(value):
+def normalized(value: Any) -> str:
     value = unicodedata.normalize('NFKC', html.unescape(str(value or ''))).casefold()
     return re.sub(r'[^\w]+', ' ', value, flags=re.UNICODE).strip()
 
-def contains_phrase(haystack, needle):
+def contains_phrase(haystack: Any, needle: Any) -> bool:
     needle = normalized(needle)
     return bool(needle) and f' {needle} ' in f' {normalized(haystack)} '
 
-def job_identifiers(url):
+def job_identifiers(url: Any) -> Any:
     parsed = urlparse(str(url or ''))
     if parsed.scheme not in ('http', 'https') or not parsed.netloc:
         return []
@@ -46,12 +47,12 @@ _PROMOTIONAL_SUBJECT = re.compile(
 _URL = re.compile(r'https?://[^\s<>\]\["\']+', re.I)
 
 class TextExtractor(HTMLParser):
-    def __init__(self, allowed_ids=()):
+    def __init__(self, allowed_ids: Any=()) -> None:
         super().__init__(convert_charrefs=True)
-        self.parts = []
+        self.parts: list[str] = []
         self.skip_depth = 0
         self.allowed_ids = set(allowed_ids)
-    def handle_starttag(self, tag, attrs):
+    def handle_starttag(self, tag: Any, attrs: Any) -> Any:
         if self.skip_depth:
             if tag not in ('br', 'img', 'meta', 'link', 'hr', 'input'):
                 self.skip_depth += 1
@@ -78,18 +79,18 @@ class TextExtractor(HTMLParser):
             for identifier in job_identifiers(attributes['href']):
                 if identifier in self.allowed_ids:
                     self.parts.append(' ' + identifier + ' ')
-    def handle_endtag(self, tag):
+    def handle_endtag(self, tag: Any) -> Any:
         if self.skip_depth:
             if tag not in ('br', 'img', 'meta', 'link', 'hr', 'input'):
                 self.skip_depth -= 1
             return
         if tag in ('p', 'div', 'tr', 'li', 'h1', 'h2', 'h3'):
             self.parts.append('\n')
-    def handle_data(self, data):
+    def handle_data(self, data: Any) -> Any:
         if not self.skip_depth:
             self.parts.append(data)
 
-def _body_variant(message, job=None):
+def _body_variant(message: Any, job: Any=None) -> str:
     """Human-readable body for review/matching; raw originals remain untouched."""
     bodies = message.get('bodies', [])
     plain = [b.get('text', '') for b in bodies if b.get('mimeType') == 'text/plain' and b.get('text', '').strip()]
@@ -108,7 +109,7 @@ def _body_variant(message, job=None):
                 parts.append(' '.join(parser.parts).replace(' \n ', '\n'))
         text = '\n'.join(parts)
     allowed_ids = set(job_identifiers((job or {}).get('url', '')))
-    cleaned = []
+    cleaned: list[str] = []
     for line in text.splitlines():
         line = html.unescape(line).strip()
         if _PROMOTIONAL_SECTION.match(line):
@@ -120,7 +121,7 @@ def _body_variant(message, job=None):
                     foreign_job_link = True
         if foreign_job_link:
             continue
-        def clean_url(match):
+        def clean_url(match: Any) -> Any:
             ids = job_identifiers(match.group(0))
             return ' '.join(i for i in ids if i in allowed_ids)
         line = _URL.sub(clean_url, line)
@@ -130,7 +131,7 @@ def _body_variant(message, job=None):
     return '\n'.join(cleaned).strip()
 
 
-def body_text(message, job=None):
+def body_text(message: Any, job: Any=None) -> str:
     """Keep unique plain AND HTML content, including HTML-only decisions."""
     seen, lines = set(), []
     for body in message.get('bodies', []):
@@ -144,12 +145,12 @@ def body_text(message, job=None):
                 lines.append(line)
     return '\n'.join(lines).strip()
 
-def message_text(message, job=None):
+def message_text(message: Any, job: Any=None) -> str:
     headers = '\n'.join(h.get('value', '') for h in message.get('headers', [])
                         if h.get('name', '').casefold() in ('subject', 'from', 'to', 'cc'))
     return headers + '\n' + body_text(message, job)
 
-def classify(job, message, other_jobs=()):
+def classify(job: Any, message: Any, other_jobs: Any=()) -> Any:
     text = message_text(message, job)
     subject = next((h.get('value', '') for h in message.get('headers', []) if h.get('name', '').casefold() == 'subject'), '')
     promotional_subject = bool(_PROMOTIONAL_SUBJECT.search(subject))

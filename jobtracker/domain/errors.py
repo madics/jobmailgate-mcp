@@ -20,7 +20,7 @@ class ErrorInfo(TypedDict):
     details: dict[str, str]
 
 
-class ApplicationError(Exception):
+class ApplicationError(ValueError):
     def __init__(self, code: ErrorCode, message: str, *, retryable: bool = False) -> None:
         super().__init__(message)
         self.code = code
@@ -39,3 +39,18 @@ class ConflictError(ApplicationError):
 class UncertainWriteError(ApplicationError):
     def __init__(self, message: str) -> None:
         super().__init__(ErrorCode.UNCERTAIN, message)
+
+
+class AuthorizationError(ApplicationError):
+    def __init__(self, message: str) -> None:
+        super().__init__(ErrorCode.AUTHORIZATION, message)
+
+
+class ResourceNotFoundError(ApplicationError):
+    def __init__(self, message: str) -> None:
+        super().__init__(ErrorCode.NOT_FOUND, message)
+
+
+class UpstreamError(ApplicationError):
+    def __init__(self, message: str, *, retryable: bool = False) -> None:
+        super().__init__(ErrorCode.UPSTREAM, message, retryable=retryable)

@@ -1,9 +1,10 @@
 """Local setup, MCP serving and optional review commands."""
+from typing import Any, Callable, Iterator
 import argparse
 from pathlib import Path
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description="Job Application Tracker MCP")
     parser.add_argument("--config", type=Path, help="Explicit JSON configuration file")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -26,7 +27,7 @@ def main():
         dispatch(args)
 
 
-def dispatch(args):
+def dispatch(args: Any) -> None:
     if args.command == "serve":
         from .mcp_server import main as serve
         serve(args.api_version)

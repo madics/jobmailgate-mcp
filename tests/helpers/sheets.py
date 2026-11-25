@@ -170,12 +170,16 @@ class SheetsFixture:
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.api = FakeSheets()
-        patches = [patch.object(config, 'BACKEND', 'sheets'), patch.object(config, 'SPREADSHEET_ID', 'test-document'),
-                   patch.object(config, 'STATE', root / 'state'), patch.object(config, 'AUTH', root / 'auth'),
-                   patch.object(config, 'LOG', root / 'log'), patch.object(sheets, 'service', return_value=self.api)]
-        for p in patches:
-            p.start()
-            self.addCleanup(p.stop)
+        from jobtracker.runtime import create_application
+        from jobtracker.settings import Settings
+        settings = Settings(backend='sheets', spreadsheet_id='test-document', workbook=root/'unused.xlsx',
+                            state=root/'state', auth=root/'auth', log=root/'log')
+        scope = create_application(settings).scope()
+        scope.__enter__()
+        self.addCleanup(scope.__exit__, None, None, None)
+        p = patch.object(sheets, 'service', return_value=self.api)
+        p.start()
+        self.addCleanup(p.stop)
         self.addCleanup(self.tmp.cleanup)
         sheets.save_binding(sheets.discover_binding(self.api.data))
         self.job = workbook.refresh()[0][0]

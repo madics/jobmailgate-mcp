@@ -12,6 +12,16 @@ import test_sheets
 from helpers.sheets import SheetsFixture
 
 class Contracts(SheetsFixture, unittest.TestCase):
+    def test_v2_output_schema_preserves_compact_payload(self):
+        async def exercise():
+            server = create_server('v2')
+            tools = {tool.name:tool for tool in await server.list_tools()}
+            self.assertTrue(all(tool.outputSchema is not None for tool in tools.values()))
+            result = await server.call_tool('list_jobs', {})
+            self.assertFalse(result.isError, result.structuredContent)
+            self.assertNotIn('url', result.structuredContent['jobs'][0])
+        asyncio.run(exercise())
+
     def test_v1_v2_expose_distinct_interfaces(self):
         async def exercise():
             v1 = {tool.name for tool in await create_server('v1').list_tools()}

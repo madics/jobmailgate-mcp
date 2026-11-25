@@ -1,4 +1,6 @@
+from jobtracker.domain.errors import ConflictError, UncertainWriteError
 """Provider-specific writes and recovery; no transport handlers."""
+from typing import Any, Callable, Iterator
 import copy, hashlib, json, os, shutil, uuid
 from filelock import FileLock
 from openpyxl import load_workbook
@@ -6,14 +8,14 @@ from openpyxl.cell.rich_text import CellRichText
 from jobtracker import config, mail_cache, metrics, proposals, runs, sheets, store, workbook
 MAX_BYTES = 1024 * 1024
 
-def locate(data, job):
+def locate(data: Any, job: Any) -> dict[str, Any]:
     matches = [r for r in sheets.rows(data) if all(workbook.norm(r[k]) == workbook.norm(job[k]) for k in ('company', 'title', 'url'))]
     if len(matches) != 1:
-        raise ValueError('Job identity is missing or duplicated in the current document.')
+        raise ConflictError('Job identity is missing or duplicated in the current document.')
     return dict(matches[0], id=job['id'])
 
 
-def relevant(data, job, payload):
+def relevant(data: Any, job: Any, payload: Any) -> dict[str, Any]:
     current = locate(data, job)
     main = sheets.main_sheet(data)
     ids = {c['id'] for c in payload['cases']}
@@ -31,7 +33,7 @@ def relevant(data, job, payload):
     return result
 
 
-def advance(data, plan):
+def advance(data: Any, plan: Any) -> Any:
     """Simulate value/structure changes so later jobs allocate distinct append rows."""
     by_id = {s['properties']['sheetId']: s for s in data['sheets']}
     for req in plan['requests']:
@@ -48,15 +50,15 @@ def advance(data, plan):
             'rowData': [{'values': [{'userEnteredValue': copy.deepcopy(v)} for v in write['values']]}]})
 
 
-def combined(plans):
+def combined(plans: Any) -> Any:
     return {key: [item for plan in plans for item in plan[key]] for key in ('requests', 'writes', 'additions')}
 
 
-def encoded_size(plan):
+def encoded_size(plan: Any) -> Any:
     return len(json.dumps({'requests': plan['requests'], 'includeSpreadsheetInResponse': False}, ensure_ascii=False).encode('utf-8'))
 
 
-def finish_batch(bid, ids, outcome):
+def finish_batch(bid: Any, ids: Any, outcome: Any) -> Any:
     with store.connection(write=True) as con:
         con.execute('UPDATE write_batches SET outcome=? WHERE id=?', (outcome, bid))
         if outcome in ('applied', 'applied_format_changed'):
@@ -67,7 +69,7 @@ def finish_batch(bid, ids, outcome):
     store.audit('batch_write_result', batch_id=bid, proposal_ids=ids, outcome=outcome)
 
 
-def verify_presentation(client, before, plan):
+def verify_presentation(client: Any, before: Any, plan: Any) -> bool:
     originals = {s['properties']['sheetId']: sheets.cell_map(s) for s in before['sheets']}
     capacities = {s['properties']['sheetId']:s['properties']['gridProperties']['rowCount'] for s in before['sheets']}
     writes = [w for w in plan['writes'] if w['sheet_id'] in originals and w['row'] < capacities[w['sheet_id']]]
@@ -87,21 +89,21 @@ def verify_presentation(client, before, plan):
     return True
 
 
-def recover(client):
+def recover(client: Any) -> Any:
     with store.connection() as con:
         rows = con.execute("SELECT * FROM write_batches WHERE document_id=? AND outcome IN ('sending','uncertain')", (config.SPREADSHEET_ID,)).fetchall()
     for row in rows:
         data = sheets.working_data(client)
         plan = json.loads(row['plan'])
         if not sheets.matches_plan(data, plan):
-            raise ValueError('An unresolved batch write needs reconciliation; no further writes were sent. Batch: ' + row['id'])
+            raise UncertainWriteError('An unresolved batch write needs reconciliation; no further writes were sent. Batch: ' + row['id'])
         preserved = verify_presentation(client, json.loads(row['before_state']), plan)
         finish_batch(row['id'], json.loads(row['proposal_ids']), 'applied' if preserved else 'applied_format_changed')
         if not preserved:
             raise ValueError('Values were recovered, but target presentation changed. Inspect batch ' + row['id'])
 
 
-def commit_chunk(client, before, ids, plan):
+def commit_chunk(client: Any, before: Any, ids: Any, plan: Any) -> Any:
     bid = uuid.uuid4().hex
     backup = config.STATE / 'sheets-backups' / ('batch-' + bid + '.json')
     backup.parent.mkdir(parents=True, exist_ok=True)
@@ -126,7 +128,7 @@ def commit_chunk(client, before, ids, plan):
             after = sheets.working_data(client)
         if not sheets.matches_plan(after, plan):
             finish_batch(bid, ids, 'uncertain')
-            raise ValueError('Batch write is not confirmed; no automatic replay. Batch: ' + bid)
+            raise UncertainWriteError('Batch write is not confirmed; no automatic replay. Batch: ' + bid)
     except Exception:
         finish_batch(bid, ids, 'uncertain')
         raise
@@ -141,12 +143,12 @@ def commit_chunk(client, before, ids, plan):
     return after, failed
 
 
-def apply_sheets(ids):
+def apply_sheets(ids: Any) -> list[dict[str, Any]]:
     client = sheets.service()
     recover(client)
     with store.connection() as con:
         if con.execute("SELECT 1 FROM document_proposals d JOIN proposals p ON p.id=d.proposal_id WHERE d.document_id=? AND p.state='pending' AND d.outcome IN ('sending','uncertain')", (config.SPREADSHEET_ID,)).fetchone():
-            raise ValueError('Resolve the legacy uncertain write before applying a new group.')
+            raise UncertainWriteError('Resolve the legacy uncertain write before applying a new group.')
     records = load_proposals(ids)
     entries, _ = workbook.refresh()
     catalog = {j['id']: j for j in entries}
@@ -173,8 +175,15 @@ def apply_sheets(ids):
         except Exception as exc:
             with store.connection() as con:
                 unresolved = con.execute("SELECT 1 FROM document_proposals WHERE proposal_id=? AND outcome IN ('sending','uncertain')", (row['id'],)).fetchone()
-            results.append({'proposal_id': row['id'], 'state': 'uncertain' if unresolved else 'conflict', 'error': str(exc)})
-            if unresolved:
+            unexpected = not isinstance(exc, (ValueError, OSError))
+            if unexpected:
+                import logging
+                logging.getLogger(__name__).exception('Legacy write failed; trace_id=%s', store.TRACE_ID.get())
+            state = 'uncertain' if unresolved else 'error' if unexpected else 'conflict'
+            results.append({'proposal_id': row['id'], 'state': state,
+                            'error': 'Internal error. Inspect the trace log.' if unexpected else str(exc),
+                            **({'error_code':'internal_error'} if unexpected else {})})
+            if unresolved or unexpected:
                 reported = {result['proposal_id'] for result in results}
                 return results + [{'proposal_id': r['id'], 'state': 'not_attempted'} for r in eligible if r['id'] not in reported]
     pending = [r for r in eligible if r['version'] == 2]
@@ -187,7 +196,7 @@ def apply_sheets(ids):
                     payload = json.loads(row['body'])
                     job = locate(current, catalog[row['job_id']])
                     if relevant(current, job, payload) != json.loads(row['relevant']):
-                        raise ValueError('Relevant job/application values changed; create a new proposal.')
+                        raise ConflictError('Relevant job/application values changed; create a new proposal.')
                     proposals.validate(row['job_id'], payload)
                     valid.append((row, job, payload))
                 except (ValueError, KeyError) as exc:
@@ -197,11 +206,12 @@ def apply_sheets(ids):
             continue
         sheets.target_presentation(current, [(j,p) for _,j,p in valid], client)
         working = copy.deepcopy(current)
-        plans, selected = [], []
+        plans: list[dict[str, Any]] = []
+        selected: list[str] = []
         for index, (row, job, payload) in enumerate(valid):
             try:
                 if relevant(current, job, payload) != json.loads(row['relevant']):
-                    raise ValueError('Relevant values changed while reading target cells.')
+                    raise ConflictError('Relevant values changed while reading target cells.')
                 with metrics.measure('prepare'):
                     plan = sheets.prepare(working, job, payload)
                 if encoded_size(combined(plans+[plan])) > MAX_BYTES:

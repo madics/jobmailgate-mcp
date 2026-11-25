@@ -22,3 +22,6 @@ sheets-pending-*.json
 # Personal workspace settings and source data
 /job-status.json
 /1- Job search.xlsx
+
+/wheel-env/
+/runtime-requirements.txt

@@ -1,3 +1,4 @@
+from typing import Any, Callable, Iterator
 import json
 import logging
 import os
@@ -42,7 +43,7 @@ TEMPLATE = '''<!doctype html><html lang="sr"><meta charset="utf-8"><meta name="r
 {% for p in job.proposals %}<section><h3>Predlog izmena tabele</h3><p>Prikazani predlog zamenjuje faze navedenih prijava. Proverite izvore, datume i status.</p><pre>{{p.body}}</pre><form method="post" action="{{url_for('apply_proposal')}}"><input type="hidden" name="key" value="{{key}}"><input type="hidden" name="job_id" value="{{job.id}}"><input type="hidden" name="proposal_id" value="{{p.id}}"><button>Potvrdi i upiši u tabelu</button></form>{% if p.outcome in ('sending', 'uncertain') %}<p>Ishod prethodnog upisa je neizvestan. Proveri stvarno stanje u Google tabeli pre zatvaranja predloga. Ova radnja ne ponavlja niti poništava upis.</p><form method="post" action="{{url_for('resolve_sheets')}}"><input type="hidden" name="key" value="{{key}}"><input type="hidden" name="job_id" value="{{job.id}}"><input type="hidden" name="proposal_id" value="{{p.id}}"><button>Proverio sam tabelu — zatvori neizvestan predlog</button></form>{% endif %}</section>{% endfor %}</article>{% endfor %}</html>'''
 
 @app.before_request
-def guard():
+def guard() -> None:
     if request.remote_addr not in ('127.0.0.1', '::1') or request.host not in (f'127.0.0.1:{port}', f'localhost:{port}'):
         abort(403)
     supplied = request.args.get('key', '') if request.method == 'GET' else request.form.get('key', '')
@@ -50,13 +51,16 @@ def guard():
         abort(403)
 
 @app.get('/')
-def index():
+def index() -> Any:
     from jobtracker.application import review as service
-    context = service.context(request.args.get('job_id'), request.args.get('show_excluded') == '1')
+    try:
+        context = service.context(request.args.get('job_id'), request.args.get('show_excluded') == '1')
+    except ValueError as exc:
+        abort(404, str(exc))
     return render_template_string(TEMPLATE, **context, key=key, error=request.args.get('error'))
 
 @app.post('/review')
-def review():
+def review() -> Any:
     from jobtracker.application import review as service
     job_id = request.form.get('job_id', '')
     try:
@@ -66,7 +70,7 @@ def review():
     return redirect(url_for('index', key=key, job_id=job_id))
 
 @app.post('/reconcile')
-def reconcile():
+def reconcile() -> Any:
     try:
         workbook.reconcile(request.form.get('old_id', ''), request.form.get('new_id', ''))
         return redirect(url_for('index', key=key))
@@ -74,7 +78,7 @@ def reconcile():
         return redirect(url_for('index', key=key, error=str(exc)))
 
 @app.post('/apply')
-def apply_proposal():
+def apply_proposal() -> Any:
     try:
         proposals.apply(request.form.get('proposal_id', ''))
         return redirect(url_for('index', key=key, job_id=request.form.get('job_id', '')))
@@ -82,7 +86,7 @@ def apply_proposal():
         return redirect(url_for('index', key=key, job_id=request.form.get('job_id', ''), error=str(exc)))
 
 @app.post('/resolve-sheets')
-def resolve_sheets():
+def resolve_sheets() -> Any:
     from jobtracker import config, sheets
     if config.BACKEND != 'sheets':
         abort(400)
@@ -92,7 +96,7 @@ def resolve_sheets():
     except (ValueError, OSError) as exc:
         return redirect(url_for('index', key=key, error=str(exc)))
 
-def run():
+def run() -> None:
     url = f'http://127.0.0.1:{port}/?key=' + key
     threading.Timer(1.0, webbrowser.open, args=(url,)).start()
     print('Starting local review in browser.', flush=True)

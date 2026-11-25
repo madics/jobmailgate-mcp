@@ -1,10 +1,11 @@
+from typing import Any, Callable, Iterator
 from jobtracker.adapters import sql
 """Review queries and manual corrections shared by entrypoints."""
 import json, re, uuid
 from datetime import datetime, timezone
 from jobtracker import store, workbook, proposals, matching, runs
 
-def status(job_id: str, run_id: str = '') -> dict:
+def status(job_id: str, run_id: str = '') -> dict[str, Any]:
     """Return pending/approved counts, cases, and last successful scan, not pending contents."""
     runs.call(run_id, job_id, workbook.job, job_id)
     with store.connection() as con:
@@ -23,14 +24,14 @@ def status(job_id: str, run_id: str = '') -> dict:
             'last_successful_scan': last['completed_at'] if last else None, 'last_read': read['last_read'],
             'recent_runs': recent_runs, 'pending_proposal_ids': pending_proposals}
 
-def context(selected_id=None, show_excluded=False):
+def context(selected_id: Any=None, show_excluded: bool=False) -> Any:
     all_jobs, inactive = workbook.refresh()
     with store.connection() as con:
         visible_ids = {row['job_id'] for row in con.execute(sql.REVIEW_CONTEXT_SELECT)}
         choices = [j for j in all_jobs if j['id'] in visible_ids]
         selected_id = selected_id or (choices[0]['id'] if choices else None)
         if selected_id and not any(j['id'] == selected_id for j in choices):
-            abort(404)
+            raise ValueError('Unknown selected job')
         jobs = [j for j in choices if j['id'] == selected_id]
         for job in jobs:
             job['scanned'] = bool(con.execute(sql.REVIEW_CONTEXT_SELECT_2, (job['id'],)).fetchone())
@@ -62,16 +63,16 @@ def context(selected_id=None, show_excluded=False):
                 msg['reason'] = ', '.join(reasons) or 'nema prepoznate firme, role ni identifikatora'
                 msg['state_label'] = {'pending':'čeka odluku', 'approved':'odobreno', 'rejected':'odbijeno'}.get(r['state'], r['state'])
                 job['messages'].append(msg)
-            thread_cases = {}
+            thread_cases: dict[str, set[str]] = {}
             for m in job['messages']:
                 if m['state'] == 'approved' and m['case_id']:
                     thread_cases.setdefault(m['thread_id'], set()).add(m['case_id'])
-            thread_dates = {}
+            thread_dates: dict[str, str] = {}
             for m in job['messages']:
                 if m.get('internal_date'):
                     day = datetime.fromtimestamp(int(m['internal_date']) / 1000, timezone.utc).date().isoformat()
                     thread_dates.setdefault(m['thread_id'], day)
-            anchors = []
+            anchors: list[int] = []
             for m in job['messages']:
                 if m['classification'] == 'excluded' or not m.get('internal_date'):
                     continue
@@ -96,7 +97,7 @@ def context(selected_id=None, show_excluded=False):
     return dict(jobs=jobs, choices=choices, identity_options=all_jobs, selected_id=selected_id, show_excluded=show_excluded, inactive=inactive)
 
 
-def correct(job_id, form):
+def correct(job_id: str, form: Any) -> Any:
     workbook.job(job_id)
     with store.connection(write=True) as con:
         rows = con.execute(sql.REVIEW_CORRECT_SELECT, (job_id,)).fetchall()

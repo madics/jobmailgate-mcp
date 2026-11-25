@@ -1,0 +1,93 @@
+"""Tool-specific response contracts; external message/document fields remain JSON."""
+from typing import Any, Literal
+from pydantic import Field
+from .models import Model, Job, RunState, WriteState, RunJob, Trace
+from .errors import ErrorInfo
+
+
+class ToolResult(Model):
+    trace: Trace | None = None
+
+
+class CatalogPage(ToolResult):
+    jobs: list[Job]
+    total: int
+    next_offset: int | None
+    inactive_identities: list[dict[str, Any]]
+    inactive_identities_count: int
+    inactive_next_offset: int | None
+
+
+class HeaderPage(ToolResult):
+    job_id: str
+    total: int
+    candidates: list[dict[str, Any]]
+    next_offset: int | None
+    run_id: str | None = None
+    new_candidates: int | None = None
+    low_confidence_count: int | None = None
+    last_successful_scan: str | None = None
+
+
+class Messages(ToolResult):
+    messages: list[dict[str, Any]]
+    warning: str
+    view: Literal['clean', 'full']
+    job_id: str | None = None
+    original_available: bool | None = None
+
+
+class Assignment(ToolResult):
+    job_id: str
+    case_id: str
+    assigned_message_ids: list[str]
+
+
+class History(ToolResult):
+    job_id: str
+    rows: list[dict[str, Any]]
+
+
+class Review(ToolResult):
+    counts: dict[str, int]
+    pending_assessments: dict[str, int]
+    pending_not_reassessed: int
+    cases: list[dict[str, str]]
+    header_candidates: int
+    agent_assignments: int
+    last_successful_scan: str | None
+    last_read: str | None
+    recent_runs: list[dict[str, Any]]
+    pending_proposal_ids: list[str]
+
+
+class Prepared(ToolResult):
+    proposal_id: str
+    state: Literal['ready_to_apply']
+
+
+class Completed(ToolResult):
+    run_id: str
+    job_id: str
+    state: RunState
+    remaining: int
+
+
+class AppliedItem(Model):
+    proposal_id: str
+    state: WriteState
+    error: ErrorInfo | None = None
+    replayed: bool | None = None
+    recovered_after_error: bool | None = None
+
+
+class Applied(ToolResult):
+    results: list[AppliedItem]
+    metrics: dict[str, int | float] = Field(default_factory=dict)
+
+
+class CatalogSearch(ToolResult):
+    results: list[RunJob]
+    run_id: str | None = None
+    mode: Literal['updates', 'reconcile', 'cached'] | None = None
+    metrics: dict[str, int | float] = Field(default_factory=dict)

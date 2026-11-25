@@ -13,6 +13,15 @@ from helpers.sheets import SheetsFixture
 
 class BatchWrites(SheetsFixture, unittest.TestCase):
 
+    def test_unexpected_legacy_failure_is_not_a_conflict(self):
+        jobs = self.add_jobs(2)
+        ids = [proposals.create(j['id'], {'job_status':'4 Odbili me','cases':[]}) for j in jobs]
+        with patch.object(sheets,'_apply_locked',side_effect=RuntimeError('private implementation detail')):
+            result = batch.apply_changes(ids)['results']
+        self.assertEqual([r['state'] for r in result], ['error','not_attempted'])
+        self.assertEqual(result[0]['error_code'],'internal_error')
+        self.assertNotIn('private implementation detail',str(result))
+
     def test_uncertain_legacy_reports_every_remaining_proposal_in_order(self):
         jobs = self.add_jobs(3)
         ids = [proposals.create(j['id'], {'job_status':'4 Odbili me','cases':[]}) for j in jobs[:2]]

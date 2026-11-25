@@ -1,11 +1,13 @@
+from typing import Any, Callable, Iterator
 import json
 import sqlite3
+from pathlib import Path
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import datetime, timezone
 from jobtracker import config
 
-TRACE_ID = ContextVar('job_status_trace_id', default=None)
+TRACE_ID: ContextVar[str | None] = ContextVar('job_status_trace_id', default=None)
 
 SCHEMA = '''
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, company TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, row_number INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1);
@@ -30,10 +32,10 @@ CREATE TABLE IF NOT EXISTS write_batches(id TEXT PRIMARY KEY, document_id TEXT N
 '''
 
 SCHEMA_VERSION = 2
-_INITIALIZED = set()
+_INITIALIZED: set[Path] = set()
 
 
-def _migration_one(con):
+def _migration_one(con: Any) -> Any:
     for statement in SCHEMA.split(';'):
         if statement.strip():
             con.execute(statement)
@@ -47,7 +49,7 @@ def _migration_one(con):
             con.execute(f'ALTER TABLE {table} ADD COLUMN {column} {declaration}')
 
 
-def _migration_two(con):
+def _migration_two(con: Any) -> Any:
     columns = list(con.execute('PRAGMA table_info(analysis_results)'))
     if 'account' not in {row[1] for row in columns if row[5]}:
         con.execute('ALTER TABLE analysis_results RENAME TO analysis_results_previous')
@@ -67,7 +69,7 @@ def _migration_two(con):
 MIGRATIONS = {1: _migration_one, 2: _migration_two}
 
 
-def initialize(state=None):
+def initialize(state: Any=None) -> Any:
     """Adopt legacy state transactionally; back up before changing any schema."""
     from pathlib import Path
     from filelock import FileLock
@@ -110,7 +112,7 @@ def initialize(state=None):
 
 
 @contextmanager
-def connection(write=False, state=None):
+def connection(write: bool=False, state: Any=None) -> Iterator[Any]:
     state = state or config.STATE
     path = state / 'state.sqlite3'
     if path.resolve() not in _INITIALIZED or not path.exists():
@@ -134,24 +136,24 @@ def connection(write=False, state=None):
 
 class SQLiteRepository:
     """Explicit read/write units of work bound to one state directory."""
-    def __init__(self, state):
+    def __init__(self, state: Any) -> None:
         self.state = state
 
-    def initialize(self):
+    def initialize(self) -> Any:
         return initialize(self.state)
 
-    def read(self):
+    def read(self) -> Any:
         return connection(state=self.state)
 
-    def write(self):
+    def write(self) -> Any:
         return connection(write=True, state=self.state)
 
 
-def now():
+def now() -> str:
     from jobtracker.runtime import current
     return current().clock().isoformat()
 
-def audit(event, **data):
+def audit(event: Any, **data: Any) -> None:
     if TRACE_ID.get() is not None:
         data.setdefault('trace_id', TRACE_ID.get())
     config.LOG.mkdir(parents=True, exist_ok=True)

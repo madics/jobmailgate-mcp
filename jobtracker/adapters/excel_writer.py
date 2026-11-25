@@ -1,11 +1,12 @@
 """Provider-specific writes and recovery; no transport handlers."""
+from typing import Any, Callable, Iterator
 import copy, hashlib, json, os, shutil, uuid
 from filelock import FileLock
 from openpyxl import load_workbook
 from openpyxl.cell.rich_text import CellRichText
 from jobtracker import config, mail_cache, metrics, proposals, runs, store, workbook
 from jobtracker.domain.records import managed_name
-def excel_relevant(job, payload, wb=None):
+def excel_relevant(job: Any, payload: Any, wb: Any=None) -> dict[str, Any]:
     own = wb is None
     wb = wb or load_workbook(config.WORKBOOK, rich_text=True)
     try:
@@ -14,7 +15,7 @@ def excel_relevant(job, payload, wb=None):
         if len(matches) != 1:
             raise ValueError('Job identity is missing or duplicated.')
         row = matches[0]
-        result = {'identity': [str(c.value or '') for c in row[:3]], 'header': [c.value for c in main[1][:4]], 'records': {}}
+        result: dict[str, Any] = {'identity': [str(c.value or '') for c in row[:3]], 'header': [c.value for c in main[1][:4]], 'records': {}}
         if payload.get('job_status'):
             result['status'] = row[3].value
         ids = {c['id'] for c in payload['cases']}
@@ -29,7 +30,7 @@ def excel_relevant(job, payload, wb=None):
             wb.close()
 
 
-def apply_excel(ids):
+def apply_excel(ids: Any) -> list[dict[str, Any]]:
     config.STATE.mkdir(parents=True, exist_ok=True)
     with FileLock(str(config.STATE/'excel-write.lock'), timeout=30):
         recover_excel()
@@ -105,7 +106,7 @@ def apply_excel(ids):
         return results
 
 
-def recover_excel():
+def recover_excel() -> Any:
     """Recover a replacement completed before SQLite commit; never replay an uncertain file."""
     for path in sorted(config.STATE.glob('excel-batch-*.json')):
         journal=json.loads(path.read_text())
@@ -123,12 +124,12 @@ def recover_excel():
         path.write_text(json.dumps(journal))
 
 
-def apply_excel_payload(wb, job, payload):
+def apply_excel_payload(wb: Any, job: Any, payload: Any) -> Any:
     main = wb.worksheets[0]
     edits = []
     if payload.get('job_status'):
         edits.append((main,job['row'],4,[payload['job_status']]))
-    desired = {'Prijave':{}}
+    desired: dict[str, dict[str, Any]] = {'Prijave':{}}
     ids = {c['id'] for c in payload['cases']}
     for item in payload['cases']:
         cid = item['id']

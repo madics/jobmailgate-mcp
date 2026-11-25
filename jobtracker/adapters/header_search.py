@@ -1,4 +1,5 @@
 """Header-only Gmail discovery. Functions in this module never read message bodies."""
+from typing import Any, Callable, Iterator
 import re
 from datetime import date, datetime, timezone
 from email.utils import getaddresses
@@ -17,12 +18,12 @@ GENERIC_COMPANIES = {'the', 'ai', 'bank', 'software', 'engineering', 'technology
                      'technologies', 'digital', 'group', 'solutions', 'global'}
 
 
-def _phrase(value):
+def _phrase(value: Any) -> str:
     # Gmail query syntax cannot be supplied by the agent or by workbook text.
     return re.sub(r'\s+', ' ', re.sub(r'[^\w\s.\-]', ' ', value or '', flags=re.UNICODE)).strip()
 
 
-def company_names(job):
+def company_names(job: Any) -> Any:
     """Derive bounded name variants from the catalog, never caller-supplied queries."""
     original = _phrase(job.get('company', ''))
     result = [original] if original else []
@@ -43,7 +44,7 @@ def company_names(job):
     return list(dict.fromkeys(result))
 
 
-def queries(job, start_date=''):
+def queries(job: Any, start_date: str='') -> Any:
     """Build header-scoped Gmail searches from the workbook, never role-only."""
     company = _phrase(job.get('company', ''))
     role = _phrase(job.get('title', ''))
@@ -64,7 +65,7 @@ def queries(job, start_date=''):
     return list(dict.fromkeys(result))
 
 
-def metadata(message):
+def metadata(message: Any) -> Any:
     """Allow-list metadata; ignore Gmail snippet and any accidental body payload."""
     allowed = {name.casefold() for name in HEADERS}
     headers = [{'name': h['name'], 'value': h['value']} for h in message.get('payload', {}).get('headers', [])
@@ -73,9 +74,9 @@ def metadata(message):
             'internal_date': message.get('internalDate'), 'label_ids': message.get('labelIds', []), 'headers': headers}
 
 
-def classify(job, message, other_jobs=(), approved_threads=()):
+def classify(job: Any, message: Any, other_jobs: Any=(), approved_threads: Any=()) -> Any:
     """Rank header-only evidence. A potential match never means proof of relevance."""
-    fields = {}
+    fields: dict[str, Any] = {}
     for header in message.get('headers', []):
         fields.setdefault(header.get('name', '').casefold(), []).append(header.get('value', ''))
     subject = ' '.join(fields.get('subject', []))
@@ -105,7 +106,7 @@ def classify(job, message, other_jobs=(), approved_threads=()):
         elif len(matching.normalized(other_title)) >= 10 and matching.contains_phrase(subject, other_title):
             other_role = True
     promotional = bool(matching._PROMOTIONAL_SUBJECT.search(subject))
-    signals = {'company': company, 'role': role, 'ad_identifier': identifier,
+    signals: dict[str, Any] = {'company': company, 'role': role, 'ad_identifier': identifier,
                'approved_thread': thread, 'other_role': other_role,
                'same_title_other_ads': same_title_ad, 'promotional_subject': promotional}
     if matched_name and matched_name != names[0]:
@@ -121,17 +122,17 @@ def classify(job, message, other_jobs=(), approved_threads=()):
     return verdict, signals
 
 
-def discover(users_api, job, other_jobs=(), approved_threads=(), start_date='', query_cache=None, thread_cache=None, cache_metadata=False):
+def discover(users_api: Any, job: Any, other_jobs: Any=(), approved_threads: Any=(), start_date: str='', query_cache: Any=None, thread_cache: Any=None, cache_metadata: bool=False) -> Any:
     """Find candidates using metadata only; callers decide how/when to expose them."""
     planned = queries(job, start_date)
     known = set()
-    local_metadata = {}
+    local_metadata: dict[str, Any] = {}
     candidates = []
     low_confidence = 0
     query_cache = {} if query_cache is None else query_cache
     thread_cache = {} if thread_cache is None else thread_cache
 
-    def consider(raw, source):
+    def consider(raw: Any, source: Any) -> Any:
         nonlocal low_confidence
         if raw['id'] in known:
             return

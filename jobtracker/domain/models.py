@@ -133,11 +133,31 @@ class RunJob(Model):
     error: str | None = None
 
 
+class TokenUsage(Model):
+    input_tokens: int
+    output_tokens: int
+    total_tokens: int
+    encoding: str | None
+    method: str
+    is_estimate: bool
+    scope: str
+
+
+class Trace(Model):
+    trace_id: str
+    tool: str
+    status: Literal['success', 'error']
+    duration_ms: float
+    metrics: dict[str, int | float]
+    token_usage: TokenUsage
+
+
 class RunSummary(Model):
     run_id: Identifier
     mode: Literal["updates", "reconcile", "cached"]
     results: list[RunJob]
     metrics: dict[str, int | float] = Field(default_factory=dict)
+    trace: Trace | None = None
 
 
 class WriteResult(Model):
@@ -146,3 +166,4 @@ class WriteResult(Model):
     error: str | None = None
     replayed: bool | None = None
     recovered_after_error: bool | None = None
+    error_code: str | None = None

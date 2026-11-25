@@ -1,3 +1,4 @@
+from typing import Any, Callable, Iterator
 from jobtracker.adapters import sql
 """Structured evidence receipts: unchanged status does not mean unchanged facts."""
 import json
@@ -7,7 +8,7 @@ from jobtracker import config, proposals, store
 VERSION = 1
 
 
-def validate(job_id, message_ids, facts_json, history):
+def validate(job_id: str, message_ids: list[str], facts_json: Any, history: Any) -> Any:
     if not isinstance(facts_json, str) or len(facts_json.encode('utf-8')) > 1024 * 1024:
         raise ValueError('facts_json must be a JSON object smaller than 1 MiB.')
     try:
@@ -37,14 +38,14 @@ def validate(job_id, message_ids, facts_json, history):
             raise ValueError('Irrelevant IDs must be unique selected messages, not assigned application sources.')
         excluded.add(mid)
 
-    def sources(item):
+    def sources(item: Any) -> Any:
         values = item.get('sources', [])
         if not values or not set(values) <= read:
             raise ValueError('Application facts require previously read, assigned sources.')
         covered.update(set(values) & set(message_ids))
         return set(values)
 
-    def day(item, field):
+    def day(item: Any, field: Any) -> Any:
         if field not in item:
             raise ValueError(f'Explicit {field} is required; use empty text plus date_unknown_reason when unknown.')
         value = item[field]
@@ -56,18 +57,18 @@ def validate(job_id, message_ids, facts_json, history):
             raise ValueError('An unknown date requires date_unknown_reason; never invent a date.')
         return value
 
-    def record(cid, sheet):
+    def record(cid: str, sheet: Any) -> Any:
         matches = [r['values'] for r in history if r['sheet'] == sheet and r['values'].get('ID prijave') == cid]
         if len(matches) != 1:
             raise ValueError(f'Application {cid} must have exactly one saved row in {sheet}; persist facts first.')
         return matches[0]
 
-    def check_sources(expected, saved):
+    def check_sources(expected: Any, saved: Any) -> Any:
         actual = {s.strip() for s in (saved.get('Izvori') or '').split(',') if s.strip()}
         if not expected <= actual:
             raise ValueError('Known evidence sources have not been saved to the table.')
 
-    def stored_text(value):
+    def stored_text(value: Any) -> Any:
         # XLSX writes escape formula-like strings; compare their saved literal form.
         return (proposals.safe(value) if config.BACKEND == 'xlsx' else value) or ''
 

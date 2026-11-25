@@ -1,3 +1,5 @@
+from typing import Any, Callable, Iterator, TypeVar
+T = TypeVar("T")
 from jobtracker.adapters import sql
 """Durable discovery and explicit analysis checkpoints, independent of delivery."""
 import json
@@ -6,11 +8,11 @@ from contextlib import contextmanager
 from jobtracker import agent_flow, analysis, clients, config, gmail, mail_cache, metrics, store, workbook
 
 
-def source_identity():
+def source_identity() -> str:
     return config.workspace_id(config.BACKEND, config.WORKBOOK, config.SPREADSHEET_ID)
 
 
-def identifiers(values, label):
+def identifiers(values: Any, label: Any) -> None:
     if (not isinstance(values, list) or not 1 <= len(values) <= 500
             or any(not isinstance(x, str) or not x or len(x) > 256 for x in values)
             or len(set(values)) != len(values)):
@@ -18,7 +20,7 @@ def identifiers(values, label):
 
 
 @contextmanager
-def scope(run_id='', job_id=''):
+def scope(run_id: str='', job_id: str='') -> Iterator[Any]:
     if not run_id:
         with clients.session():
             yield
@@ -34,31 +36,31 @@ def scope(run_id='', job_id=''):
         yield
 
 
-def call(run_id, job_id, function, *args, **kwargs):
+def call(run_id: str, job_id: str, function: Callable[..., T], *args: Any, **kwargs: Any) -> T:
     with scope(run_id, job_id):
         return function(*args, **kwargs)
 
 
-def document(run_id, client=None):
+def document(run_id: str, client: Any=None) -> dict[str, Any]:
     from jobtracker import sheets
     with store.connection() as con:
         row = con.execute(sql.DISCOVERY_DOCUMENT_SELECT, (run_id,)).fetchone()
     if row:
         if row['document_id'] != config.SPREADSHEET_ID:
             raise ValueError('Run belongs to another document.')
-        return json.loads(row['snapshot'])
+        return dict(json.loads(row['snapshot']))
     data = sheets.working_data(client)
     with store.connection(write=True) as con:
         con.execute(sql.DISCOVERY_DOCUMENT_INSERT, (run_id, config.SPREADSHEET_ID, json.dumps(data)))
     return data
 
 
-def history(run_id, job_id):
+def history(run_id: str, job_id: str) -> list[dict[str, Any]]:
     if not run_id or config.BACKEND != 'sheets':
         return call(run_id, job_id, workbook.application_history, job_id)
     from jobtracker import sheets
     with scope(run_id, job_id):
-        result = []
+        result: list[dict[str, Any]] = []
         for sheet in document(run_id)['sheets']:
             if sheets.managed_name(sheet['properties']['title']):
                 rows = sheets.sheet_rows(sheet, 8)
@@ -67,7 +69,7 @@ def history(run_id, job_id):
         return result
 
 
-def status(run_id):
+def status(run_id: str) -> dict[str, Any]:
     with scope(run_id), store.connection() as con:
         row=con.execute(sql.DISCOVERY_STATUS_SELECT,(run_id,)).fetchone()
         saved=json.loads(row['summary']) if row['summary'] else {'run_id':run_id,'mode':row['mode'],'results':[]}
@@ -78,7 +80,7 @@ def status(run_id):
         return saved
 
 
-def search_jobs(job_ids, mode='updates'):
+def search_jobs(job_ids: list[str], mode: str='updates') -> dict[str, Any]:
     identifiers(job_ids, 'job_ids')
     if mode not in ('updates', 'reconcile', 'cached'):
         raise ValueError('mode must be updates, reconcile or cached.')
@@ -130,14 +132,15 @@ def search_jobs(job_ids, mode='updates'):
     return result
 
 
-def list_headers(run_id, job_id, offset=0, limit=50, only_unread=False):
+def list_headers(run_id: str, job_id: str, offset: int=0, limit: int=50, only_unread: bool=False) -> dict[str, Any]:
     agent_flow._page(offset, limit)
     with scope(run_id, job_id):
         with store.connection() as con:
             row = con.execute(sql.DISCOVERY_LIST_HEADERS_SELECT, (run_id, job_id)).fetchone()
         selected = set(json.loads(row['candidate_ids']))
         # Existing paginator remains authoritative for manual rejections and delivery state.
-        all_headers, page = [], 0
+        all_headers: list[dict[str, Any]] = []
+        page = 0
         while True:
             response = agent_flow.list_headers(job_id, page, 100, only_unread)
             all_headers.extend(x for x in response['candidates'] if x['metadata']['id'] in selected)
@@ -149,7 +152,7 @@ def list_headers(run_id, job_id, offset=0, limit=50, only_unread=False):
                 'next_offset': offset+limit if offset+limit < total else None}
 
 
-def complete(run_id, job_id, message_ids, outcome, note='', facts_json=''):
+def complete(run_id: str, job_id: str, message_ids: list[str], outcome: Any, note: str='', facts_json: str='') -> dict[str, Any]:
     if outcome not in ('no_change', 'proposal_created', 'needs_attention'):
         raise ValueError('Invalid analysis outcome.')
     if not isinstance(note, str) or len(note) > 4000:

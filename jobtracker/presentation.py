@@ -1,3 +1,4 @@
+from typing import Any, Callable, Iterator
 from typing import Literal
 
 from .header_search import HEADERS
@@ -5,12 +6,12 @@ from .header_search import HEADERS
 MessageView = Literal['clean', 'full']
 
 
-def validate_view(view):
+def validate_view(view: Any) -> Any:
     if view not in ('clean', 'full'):
         raise ValueError('view must be clean or full')
 
 
-def message_response(response, view='clean'):
+def message_response(response: Any, view: str='clean') -> dict[str, Any]:
     validate_view(view)
     if view == 'full':
         return {**response, 'view': view}

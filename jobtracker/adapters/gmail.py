@@ -1,17 +1,19 @@
+from jobtracker.domain.errors import AuthorizationError
+from typing import Any, Callable, Iterator
 import base64
 import os
 import re
 from pathlib import Path
 from jobtracker import config, store, workbook, matching
 
-def service(interactive=False):
+def service(interactive: bool=False) -> Any:
     from jobtracker import clients
     if interactive:
         return _service(interactive=True)
     return clients.get('gmail', _service)
 
 
-def _service(interactive=False):
+def _service(interactive: bool=False) -> Any:
     from google.oauth2.credentials import Credentials
     from google.auth.transport.requests import Request
     from google.auth.exceptions import RefreshError
@@ -23,7 +25,7 @@ def _service(interactive=False):
     if not path.exists() and legacy.exists():
         import shutil
         shutil.copy2(legacy, path)
-    creds = Credentials.from_authorized_user_file(str(path), config.SCOPES) if path.exists() else None
+    creds = Credentials.from_authorized_user_file(str(path), config.SCOPES) if path.exists() else None  # type: ignore[no-untyped-call]  # Google Credentials has no typed factory.
     if creds and creds.expired and creds.refresh_token:
         try:
             creds.refresh(Request())
@@ -43,9 +45,9 @@ def _service(interactive=False):
         path.write_text(creds.to_json(), encoding='utf-8')
     return build('gmail', 'v1', credentials=creds, cache_discovery=False)
 
-def message_data(message, fetch_part=None):
+def message_data(message: Any, fetch_part: Any=None) -> Any:
     bodies, attachments = [], []
-    def walk(part):
+    def walk(part: Any) -> Any:
         body = part.get('body', {})
         filename = part.get('filename', '')
         mime = part.get('mimeType', '')
@@ -73,7 +75,7 @@ def message_data(message, fetch_part=None):
             'internal_date': message.get('internalDate'), 'label_ids': message.get('labelIds', []),
             'headers': payload.get('headers', []), 'bodies': bodies, 'attachments': attachments}
 
-def assess_pending(job, other_jobs):
+def assess_pending(job: Any, other_jobs: Any) -> Any:
     import json
     counts = {'matched': 0, 'ambiguous': 0, 'excluded': 0}
     with store.connection(write=True) as con:
@@ -86,12 +88,12 @@ def assess_pending(job, other_jobs):
     store.audit('candidates_reassessed', job_id=job['id'], version=matching.VERSION, counts=counts)
     return counts
 
-def search(job_id, offset=0, limit=50, only_unread=False):
+def search(job_id: str, offset: int=0, limit: int=50, only_unread: bool=False) -> dict[str, Any]:
     # Import locally to keep the Gmail adapter and the agent workflow independent.
     from jobtracker import agent_flow
     return agent_flow.search(job_id, offset, limit, only_unread)
 
-def approved(job_id, since=None, new_only=False):
+def approved(job_id: str, since: Any=None, new_only: bool=False) -> list[dict[str, Any]]:
     import json
     job = workbook.job(job_id)
     with store.connection() as con:

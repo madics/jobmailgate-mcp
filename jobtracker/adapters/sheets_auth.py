@@ -1,4 +1,6 @@
+from jobtracker.domain.errors import AuthorizationError
 """Desktop Picker OAuth; never shares the Gmail token or exposes tokens to MCP."""
+from typing import Any, Callable, Iterator
 import json
 import os
 import secrets
@@ -19,16 +21,16 @@ from google_auth_httplib2 import AuthorizedHttp
 from jobtracker import config
 
 
-def token_path():
+def token_path() -> Any:
     return config.AUTH / 'sheets-token.json'
 
 
-def pending_path():
+def pending_path() -> Any:
     # Separate from the active token: a failed schema check never enables MCP access.
     return config.AUTH / ('sheets-pending-' + config.SPREADSHEET_ID + '.json')
 
 
-def save_credentials(creds, destination=None):
+def save_credentials(creds: Any, destination: Any=None) -> Any:
     config.AUTH.mkdir(parents=True, exist_ok=True)
     temporary = config.AUTH / ('sheets-token.' + uuid.uuid4().hex + '.tmp')
     try:
@@ -38,40 +40,40 @@ def save_credentials(creds, destination=None):
         temporary.unlink(missing_ok=True)
 
 
-def credentials():
+def credentials() -> Any:
     if not token_path().exists():
-        raise ValueError('Sheets authorization required: uv run python -m jobtracker sheets-auth')
-    creds = Credentials.from_authorized_user_file(str(token_path()))
+        raise AuthorizationError('Sheets authorization required: uv run python -m jobtracker sheets-auth')
+    creds = Credentials.from_authorized_user_file(str(token_path()))  # type: ignore[no-untyped-call]  # Google Credentials has no typed factory.
     if set(creds.scopes or []) != set(config.SHEETS_SCOPES):
-        raise ValueError('Sheets token must use only drive.file; run sheets-auth again.')
+        raise AuthorizationError('Sheets token must use only drive.file; run sheets-auth again.')
     if creds.expired and creds.refresh_token:
         try:
             creds.refresh(Request())
             save_credentials(creds)
         except RefreshError:
-            raise ValueError('Sheets authorization revoked or expired; run sheets-auth again.') from None
+            raise AuthorizationError('Sheets authorization revoked or expired; run sheets-auth again.') from None
     if not creds.valid:
-        raise ValueError('Sheets authorization invalid; run sheets-auth again.')
+        raise AuthorizationError('Sheets authorization invalid; run sheets-auth again.')
     return creds
 
 
-def api(name, version, creds=None):
+def api(name: Any, version: Any, creds: Any=None) -> Any:
     return build(name, version, http=AuthorizedHttp(creds or credentials(), http=httplib2.Http(timeout=30)),
                  cache_discovery=False)
 
 
-def validate_selection(picked):
+def validate_selection(picked: Any) -> Any:
     if picked != [config.SPREADSHEET_ID]:
         raise ValueError('Select only the configured Job Search document; another file is not accepted.')
 
 
-def authorize():
+def authorize() -> Any:
     from jobtracker import sheets
     sheets.check_document_id()
     if pending_path().exists():
-        creds = Credentials.from_authorized_user_file(str(pending_path()))
+        creds = Credentials.from_authorized_user_file(str(pending_path()))  # type: ignore[no-untyped-call]  # Google Credentials has no typed factory.
         if set(creds.scopes or []) != set(config.SHEETS_SCOPES):
-            raise ValueError('Pending Sheets authorization has unexpected scopes.')
+            raise AuthorizationError('Pending Sheets authorization has unexpected scopes.')
         if creds.expired and creds.refresh_token:
             try:
                 creds.refresh(Request())
@@ -94,15 +96,15 @@ def authorize():
         raise ValueError('Set GOOGLE_SHEETS_CLIENT_SECRET to the path of the downloaded OAuth JSON file, not a client-secret value.')
     flow = InstalledAppFlow.from_client_secrets_file(str(secret), config.SHEETS_SCOPES,
                                                     autogenerate_code_verifier=True)
-    callback = {}
+    callback: dict[str, Any] = {}
 
     class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *args):
+        def log_message(self, *args: Any) -> Any:
             pass  # callback contains an authorization code
 
-        def do_GET(self):
+        def do_GET(self) -> Any:
             params = parse_qs(urlsplit(self.path).query)
-            expected_host = f'127.0.0.1:{self.server.server_port}'
+            expected_host = f'127.0.0.1:{getattr(self.server, 'server_port')}'
             if (self.headers.get('Host') != expected_host or urlsplit(self.path).path != '/'
                     or not secrets.compare_digest(params.get('state', [''])[0], callback['state'])):
                 self.send_error(400)
@@ -134,12 +136,12 @@ def authorize():
         while 'params' not in callback and time.monotonic() < deadline:
             server.handle_request()
     if 'params' not in callback:
-        raise ValueError('Sheets authorization timed out. Run sheets-auth again.')
+        raise AuthorizationError('Sheets authorization timed out. Run sheets-auth again.')
     params = callback['params']
     if 'error' in params:
         code = params['error'][0]
         known = {'access_denied', 'invalid_request', 'invalid_scope', 'unauthorized_client', 'disallowed_useragent'}
-        raise ValueError('Sheets authorization failed: ' + (code if code in known else 'cancelled or denied') + '.')
+        raise AuthorizationError('Sheets authorization failed: ' + (code if code in known else 'cancelled or denied') + '.')
     validate_selection(params.get('picked_file_ids', [''])[0].split(','))
     flow.fetch_token(authorization_response=callback['url'], timeout=30)
     creds = flow.credentials
@@ -149,7 +151,7 @@ def authorize():
     complete_setup(creds)
 
 
-def complete_setup(creds):
+def complete_setup(creds: Any) -> Any:
     from jobtracker import sheets
     drive = api('drive', 'v3', creds)
     info = sheets.execute(drive.files().get(fileId=config.SPREADSHEET_ID,

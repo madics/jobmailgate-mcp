@@ -1,3 +1,4 @@
+from typing import Any, Callable, Iterator
 import json
 import logging
 import math
@@ -12,12 +13,12 @@ from mcp.types import CallToolResult, TextContent
 from . import store, metrics, clients
 
 
-def serialized(value):
+def serialized(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
 
 
 @lru_cache(maxsize=1)
-def token_counter():
+def token_counter() -> Any:
     try:
         encoding = tiktoken.get_encoding('o200k_base')
         return lambda text: len(encoding.encode_ordinary(text)), 'o200k_base', 'tiktoken'
@@ -29,10 +30,10 @@ def token_counter():
 class TracedFastMCP(FastMCP):
     api_version = 'v1'
 
-    async def call_tool(self, name, arguments):
+    async def call_tool(self, name: Any, arguments: Any) -> Any:
         trace_id = uuid.uuid4().hex
         context_token = store.TRACE_ID.set(trace_id)
-        measurement_values = {}
+        measurement_values: dict[str, int | float] = {}
         metrics_token = metrics.CURRENT.set(measurement_values)
         clients_token = clients.CURRENT.set({})
         started = time.perf_counter()
@@ -53,6 +54,8 @@ class TracedFastMCP(FastMCP):
                     payload = result[1]
                 elif isinstance(result, dict):
                     payload = result
+                elif isinstance(result, CallToolResult):
+                    payload = result.structuredContent
                 elif isinstance(result, list) and len(result) == 1 and isinstance(result[0], TextContent):
                     payload = json.loads(result[0].text)
                 else:
@@ -65,7 +68,7 @@ class TracedFastMCP(FastMCP):
                     payload = {'error': str(error)}
                 else:
                     from .domain.errors import ApplicationError, ErrorCode
-                    cause = error
+                    cause: BaseException = error
                     while cause.__cause__ is not None:
                         cause = cause.__cause__
                     if isinstance(cause, ApplicationError):

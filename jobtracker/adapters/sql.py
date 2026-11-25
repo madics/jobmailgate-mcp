@@ -1,4 +1,5 @@
 """Named SQLite statements. Bind values separately; never accept caller SQL."""
+from typing import Any, Callable, Iterator
 
 ASSIGNMENTS_LIST_HEADERS_FROM = "FROM header_candidates h LEFT JOIN candidate_reads r ON r.job_id=h.job_id AND r.message_id=h.message_id LEFT JOIN agent_assignments a ON a.job_id=h.job_id AND a.message_id=h.message_id WHERE h.job_id=? AND h.active=1 AND NOT EXISTS(SELECT 1 FROM messages m WHERE m.job_id=h.job_id AND m.message_id=h.message_id AND m.state='rejected')"
 
@@ -62,7 +63,7 @@ CATALOG_REFRESH_SELECT_2 = 'SELECT * FROM jobs WHERE active=0'
 
 CATALOG_RECONCILE_SELECT = 'SELECT * FROM jobs WHERE id=? AND active=0'
 
-def CATALOG_RECONCILE_DYNAMIC(table):
+def CATALOG_RECONCILE_DYNAMIC(table: Any) -> Any:
     return f'SELECT 1 FROM {table} WHERE job_id=? LIMIT 1'
 
 CATALOG_RECONCILE_DELETE = 'DELETE FROM jobs WHERE id=?'

@@ -1,3 +1,4 @@
+from helpers.gmail import FakeRequest as FakeRequest, FakeUsers as FakeUsers
 import base64
 import json
 import tempfile
@@ -8,27 +9,8 @@ from openpyxl import Workbook
 from jobtracker import agent_flow, config, gmail, proposals, store, workbook, ui
 
 
-class FakeRequest:
-    def __init__(self, data): self.data = data
-    def execute(self): return self.data
 
 
-class FakeUsers:
-    def __init__(self): self.calls = []
-    def users(self): return self
-    def messages(self): return self
-    def threads(self): return self
-    def list(self, **kwargs):
-        self.calls.append(('list', kwargs))
-        return FakeRequest({'messages':[{'id':'m1'}]})
-    def get(self, **kwargs):
-        self.calls.append(('get', kwargs))
-        raw = {'id':'m1', 'threadId':'t1', 'internalDate':'1700000000000', 'labelIds':['INBOX'],
-               'snippet':'SHOULD_NOT_BE_IN_HEADERS', 'payload':{'headers':[{'name':'From','value':'jobs@acme.com'},
-                   {'name':'Subject','value':'Software Engineer'}]}}
-        if kwargs.get('format') == 'full':
-            raw['payload'].update({'mimeType':'text/plain','body':{'data':base64.urlsafe_b64encode(b'Full application message').decode()}})
-        return FakeRequest(raw)
 
 
 from helpers.gmail import AgentFixture

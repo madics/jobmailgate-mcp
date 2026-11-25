@@ -1,0 +1,14 @@
+# Changelog
+
+## 0.2.0
+
+- Add structured MCP v2 proposals/facts and a separate run-status tool; retain explicit v1 mode for 0.2.x.
+- Fix missing/misclassified results after uncertain legacy writes and preserve batch input order.
+- Separate application workflows, provider writers, persistence statements and thin entrypoints.
+- Add immutable settings, application scopes, shared backend contracts and independent test fixtures.
+- Introduce backed-up, transactional SQLite migrations, account-scoped analysis identity and explicit read/write units.
+- Add installable wheel/console entrypoint, English contributor documentation, quality checks and CI.
+
+## 0.1.0
+
+Local stdio MCP with scoped Gmail discovery, Google Sheets/Excel tracking, evidence-backed proposals, analysis receipts, cached recovery, batch writes and optional local review.

@@ -1,9 +1,10 @@
+from typing import Any, Callable, Iterator
 from jobtracker.adapters import sql
 """Proposal preparation and backend-independent write orchestration."""
 import json, uuid
 from jobtracker import config, mail_cache, metrics, proposals, runs, store, workbook
 from jobtracker.adapters.backends import backend
-def create(job_id, payload, run_id=''):
+def create(job_id: str, payload: Any, run_id: str='') -> str:
     with runs.scope(run_id, job_id):
         job = proposals.validate(job_id, payload)
         baseline = backend().prepare(job, payload, run_id)
@@ -21,7 +22,7 @@ def create(job_id, payload, run_id=''):
     return pid
 
 
-def apply_changes(proposal_ids):
+def apply_changes(proposal_ids: list[str]) -> dict[str, Any]:
     runs.identifiers(proposal_ids, 'proposal_ids')
     with metrics.collect() as measurements:
         results = backend().apply(proposal_ids)
@@ -29,7 +30,7 @@ def apply_changes(proposal_ids):
     return {'results': [by_id[pid] for pid in proposal_ids], 'metrics': measurements}
 
 
-def load_proposals(ids):
+def load_proposals(ids: Any) -> Any:
     with store.connection() as con:
         return [dict(r) if r else None for pid in ids for r in [con.execute(
             sql.WRITES_LOAD_PROPOSALS_SELECT, (pid,)).fetchone()]]

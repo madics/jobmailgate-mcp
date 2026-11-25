@@ -1,10 +1,11 @@
 """Account-scoped originals. Callers must authorize message IDs before cache access."""
+from typing import Any, Callable, Iterator
 import hashlib
 import json
 from jobtracker import config, store, metrics
 
 
-def account_key():
+def account_key() -> str:
     path = config.AUTH / 'token.json'
     if not path.exists():
         path = config.STATE / 'token.json'
@@ -17,7 +18,7 @@ def account_key():
     return hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
-def get(message_id, kind):
+def get(message_id: str, kind: Any) -> Any:
     if kind not in ('metadata', 'body'):
         raise ValueError('Invalid cache field')
     with store.connection() as con:
@@ -28,7 +29,7 @@ def get(message_id, kind):
         return json.loads(row[kind])
 
 
-def put(message_id, kind, value):
+def put(message_id: str, kind: Any, value: Any) -> Any:
     if kind not in ('metadata', 'body'):
         raise ValueError('Invalid cache field')
     with store.connection(write=True) as con:
@@ -37,7 +38,7 @@ def put(message_id, kind, value):
                     (account_key(), message_id, json.dumps(value, ensure_ascii=False)))
 
 
-def body(endpoint, message_id, decoder):
+def body(endpoint: Any, message_id: str, decoder: Any) -> Any:
     result = get(message_id, 'body')
     if result is None:
         with metrics.measure('gmail_body'):

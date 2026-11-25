@@ -1,10 +1,11 @@
 """Compatibility interpreter for existing proposals; never silently restages them."""
+from typing import Any, Callable, Iterator
 import json, os, shutil, uuid
 from datetime import datetime
 from openpyxl import load_workbook
 from jobtracker import config, store, workbook
 from jobtracker.application.proposals import validate, safe, CASE_HEADERS, STAGE_HEADERS
-def create(job_id, payload):
+def create(job_id: str, payload: Any) -> str:
     job = validate(job_id, payload)
     proposal_id = uuid.uuid4().hex
     snapshot = None
@@ -24,7 +25,7 @@ def create(job_id, payload):
     return proposal_id
 
 
-def sheet_with_headers(wb, name, headers):
+def sheet_with_headers(wb: Any, name: Any, headers: Any) -> Any:
     if name in wb:
         ws = wb[name]
         found = [ws.cell(1, i+1).value for i in range(len(headers))]
@@ -40,7 +41,7 @@ def sheet_with_headers(wb, name, headers):
     return ws
 
 
-def apply(proposal_id):
+def apply(proposal_id: str) -> Any:
     with store.connection() as con:
         modern = con.execute('SELECT 1 FROM proposal_context WHERE proposal_id=? AND version=2', (proposal_id,)).fetchone()
     if modern:

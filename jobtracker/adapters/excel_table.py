@@ -1,12 +1,13 @@
 """Excel reads, independent of Google Sheets."""
+from typing import Any, Callable, Iterator
 import hashlib
 from openpyxl import load_workbook
 from jobtracker import config
 
-def fingerprint():
+def fingerprint() -> str:
     return hashlib.sha256(config.WORKBOOK.read_bytes()).hexdigest()
 
-def rows():
+def rows() -> list[dict[str, Any]]:
     wb = load_workbook(config.WORKBOOK, read_only=True, data_only=True)
     try:
         sheet = wb.worksheets[0]
@@ -23,7 +24,7 @@ def rows():
     finally:
         wb.close()
 
-def application_history(job_id):
+def application_history(job_id: str) -> list[dict[str, Any]]:
     wb = load_workbook(config.WORKBOOK, read_only=True, data_only=True)
     try:
         result = []

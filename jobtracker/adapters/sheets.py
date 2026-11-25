@@ -1,4 +1,6 @@
+from jobtracker.domain.errors import AuthorizationError, UpstreamError, ConflictError, UncertainWriteError
 """Fixed-document Sheets storage with targeted, presentation-preserving updates."""
+from typing import Any, Callable, Iterator
 import copy
 import hashlib
 import json
@@ -15,12 +17,12 @@ FIELDS = ('spreadsheetId,properties,namedRanges,developerMetadata,sheets(propert
           'rowMetadata(pixelSize,hiddenByUser),columnMetadata(pixelSize,hiddenByUser)))')
 
 
-def check_document_id():
+def check_document_id() -> Any:
     if not re.fullmatch(r'[A-Za-z0-9_-]+', config.SPREADSHEET_ID or ''):
         raise ValueError('Set a valid JOB_STATUS_SPREADSHEET_ID.')
 
 
-def execute(request):
+def execute(request: Any) -> Any:
     try:
         return request.execute(num_retries=0)
     except HttpError as exc:
@@ -38,22 +40,22 @@ def execute(request):
             hint = 'Enable the indicated API in the OAuth client Google Cloud project, then retry authorization.'
         else:
             hint = 'Check API enablement, authorization scopes and edit access to the configured file.'
-        raise ValueError(f'Google Sheets/Drive request failed (HTTP {code}' + (f'; {detail}' if detail else '') + f'). {hint}') from None
+        raise (AuthorizationError if code in (401, 403) and not any(r in reasons for r in ('accessNotConfigured', 'SERVICE_DISABLED')) else UpstreamError)(f'Google Sheets/Drive request failed (HTTP {code}' + (f'; {detail}' if detail else '') + f'). {hint}') from None
 
 
-def service():
+def service() -> Any:
     from jobtracker.sheets_auth import api
     from jobtracker import clients
     return clients.get('sheets', lambda: api('sheets', 'v4'))
 
 
-def fetch(client=None):
+def fetch(client: Any=None) -> dict[str, Any]:
     check_document_id()
     data = execute((client or service()).spreadsheets().get(
         spreadsheetId=config.SPREADSHEET_ID, includeGridData=True, fields=FIELDS))
     if data.get('spreadsheetId') != config.SPREADSHEET_ID:
         raise ValueError('Google returned a different document; access refused.')
-    return data
+    return dict(data)
 
 
 VALUE_FIELDS = ('spreadsheetId,sheets(properties,merges,data(startRow,startColumn,'
@@ -63,7 +65,7 @@ STYLE_FIELDS = ('spreadsheetId,sheets(properties,merges,data(startRow,startColum
                 'dataValidation,note,textFormatRuns,chipRuns)),columnMetadata(pixelSize)))')
 
 
-def filtered(client, ranges, fields=VALUE_FIELDS):
+def filtered(client: Any, ranges: Any, fields: Any=VALUE_FIELDS) -> dict[str, Any]:
     with metrics.measure('sheets_read'):
         metrics.add('sheets_read_requests')
         result = metrics.response_size(execute(client.spreadsheets().getByDataFilter(
@@ -71,14 +73,14 @@ def filtered(client, ranges, fields=VALUE_FIELDS):
             body={'includeGridData': True, 'dataFilters': [{'gridRange': r} for r in ranges]}, fields=fields)))
     if result.get('spreadsheetId') != config.SPREADSHEET_ID:
         raise ValueError('Google returned a different document; access refused.')
-    return result
+    return dict(result)
 
 
-def catalog_data(client=None):
+def catalog_data(client: Any=None) -> Any:
     return filtered(client or service(), [{'sheetId': binding()['sheet_id'], 'startColumnIndex': 0, 'endColumnIndex': 4}])
 
 
-def working_data(client=None):
+def working_data(client: Any=None) -> dict[str, Any]:
     client = client or service()
     with metrics.measure('sheets_read'):
         metrics.add('sheets_read_requests')
@@ -93,10 +95,10 @@ def working_data(client=None):
     data = filtered(client, [{'sheetId': s['properties']['sheetId'], 'startColumnIndex': 0,
                             'endColumnIndex': 4 if s['properties']['sheetId'] == sid else 8} for s in selected])
     validate_document(data)
-    return data
+    return dict(data)
 
 
-def target_presentation(data, jobs_payloads, client=None):
+def target_presentation(data: Any, jobs_payloads: Any, client: Any=None) -> Any:
     """Read presentation only for cells to be written and main-sheet style templates."""
     main = main_sheet(data)
     sid = main['properties']['sheetId']
@@ -125,11 +127,11 @@ def target_presentation(data, jobs_payloads, client=None):
     for source in styles.get('sheets', []):
         dest = by_id[source['properties']['sheetId']]
         dest.setdefault('data', []).extend(source.get('data', []))
-    return data
+    return dict(data)
 
 
 @contextmanager
-def write_lock():
+def write_lock() -> Iterator[Any]:
     config.STATE.mkdir(parents=True, exist_ok=True)
     try:
         with FileLock(str(config.STATE / 'sheets-write.lock'), timeout=30):
@@ -138,11 +140,11 @@ def write_lock():
         raise ValueError('Another Sheets write is in progress. Try again later.') from None
 
 
-def binding_path():
+def binding_path() -> Any:
     return config.STATE / 'sheets-binding.json'
 
 
-def save_binding(binding):
+def save_binding(binding: Any) -> Any:
     config.STATE.mkdir(parents=True, exist_ok=True)
     path = binding_path()
     if path.exists():
@@ -158,7 +160,7 @@ def save_binding(binding):
     tmp.replace(path)
 
 
-def binding():
+def binding() -> Any:
     check_document_id()
     if not binding_path().exists():
         raise ValueError('Sheets setup required: uv run python -m jobtracker sheets-auth')
@@ -168,30 +170,30 @@ def binding():
     return value
 
 
-def cell_map(sheet):
+def cell_map(sheet: Any) -> Any:
     result = {}
     for block in sheet.get('data', []):
         for r, row in enumerate(block.get('rowData', []), block.get('startRow', 0)):
             for c, cell in enumerate(row.get('values', []), block.get('startColumn', 0)):
                 if cell:
                     result[r, c] = cell
-    return result
+    return dict(result)
 
 
-def value(cell):
+def value(cell: Any) -> Any:
     v = cell.get('effectiveValue', cell.get('userEnteredValue', {}))
     if 'errorValue' in v:
         raise ValueError('Spreadsheet contains an error in a required cell.')
     return v.get('stringValue', v.get('numberValue', v.get('boolValue', '')))
 
 
-def sheet_rows(sheet, width):
+def sheet_rows(sheet: Any, width: Any) -> Any:
     cells = cell_map(sheet)
     last = max((r for (r, c), cell in cells.items() if c < width and value(cell) != ''), default=-1)
     return [[value(cells.get((r, c), {})) for c in range(width)] for r in range(last + 1)]
 
 
-def valid_headers(sheet):
+def valid_headers(sheet: Any) -> Any:
     grid = sheet.get('properties', {})
     if grid.get('sheetType', 'GRID') != 'GRID' or grid.get('gridProperties', {}).get('columnCount', 0) < 4:
         return False
@@ -203,7 +205,7 @@ def valid_headers(sheet):
             and h[2] in ('direktan link', 'link', 'url', 'link oglasa', 'oglas') and h[3] == 'status')
 
 
-def discover_binding(data):
+def discover_binding(data: Any) -> Any:
     candidates = [s for s in data.get('sheets', []) if valid_headers(s)]
     jobs = [s for s in candidates if s['properties']['title'] == 'jobs']
     if len(jobs) == 1:
@@ -213,7 +215,7 @@ def discover_binding(data):
     return {'spreadsheet_id': config.SPREADSHEET_ID, 'sheet_id': candidates[0]['properties']['sheetId']}
 
 
-def main_sheet(data, bound=None):
+def main_sheet(data: Any, bound: Any=None) -> Any:
     bound = bound or binding()
     found = [s for s in data.get('sheets', []) if s['properties']['sheetId'] == bound['sheet_id']]
     if len(found) != 1 or not valid_headers(found[0]):
@@ -221,11 +223,11 @@ def main_sheet(data, bound=None):
     return found[0]
 
 
-def managed_name(name):
+def managed_name(name: Any) -> bool:
     return name == 'Prijave' or bool(re.fullmatch(r'Faza [1-9][0-9]*', name))
 
 
-def validate_document(data, bound=None):
+def validate_document(data: Any, bound: Any=None) -> Any:
     from jobtracker.proposals import CASE_HEADERS, STAGE_HEADERS
     main = main_sheet(data, bound)
     if managed_name(main['properties']['title']):
@@ -247,14 +249,14 @@ def validate_document(data, bound=None):
     return main
 
 
-def snapshot():
+def snapshot() -> dict[str, Any]:
     bound = binding()
     data = fetch()
     validate_document(data, bound)
-    return data
+    return dict(data)
 
 
-def digest(data):
+def digest(data: Any) -> str:
     stable = copy.deepcopy(data)
     # Formula results can change without a user edit; hash entered values and structure.
     for s in stable.get('sheets', []):
@@ -266,7 +268,7 @@ def digest(data):
     return hashlib.sha256(json.dumps(stable, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
 
 
-def rows(data=None):
+def rows(data: Any=None) -> list[dict[str, Any]]:
     data = catalog_data() if data is None else data
     sheet = main_sheet(data)
     records = sheet_rows(sheet, 4)
@@ -276,8 +278,8 @@ def rows(data=None):
             for n, r in enumerate(records[1:], 2) if r[0] and r[1]]
 
 
-def application_history(job_id):
-    result = []
+def application_history(job_id: str) -> list[dict[str, Any]]:
+    result: list[dict[str, Any]] = []
     for s in working_data().get('sheets', []):
         if managed_name(s['properties']['title']):
             records = sheet_rows(s, 8)
@@ -286,33 +288,33 @@ def application_history(job_id):
     return result
 
 
-def entered(text):
+def entered(text: Any) -> Any:
     # Explicit stringValue makes even '=...', '+...', '@...' literal data.
     return {} if text is None or text == '' else {'stringValue': str(text)}
 
 
-def prepare(data, job, payload):
+def prepare(data: Any, job: Any, payload: Any) -> Any:
     """Build one atomic batch: values only on existing sheets; style only new sheets."""
     from jobtracker.proposals import CASE_HEADERS, STAGE_HEADERS
     main = validate_document(data)
     matches = [r for r in rows(data) if r['row'] == job['row']]
     if len(matches) != 1 or any(matches[0][k] != job[k] for k in ('company', 'title', 'url')):
-        raise ValueError('Job row changed. Create a new proposal.')
+        raise ConflictError('Job row changed. Create a new proposal.')
     requests, writes, additions = [], [], []
     by_name = {s['properties']['title']: s for s in data['sheets']}
     used = {s['properties']['sheetId'] for s in data['sheets']}
 
-    def write(s, r, c, values):
+    def write(s: Any, r: Any, c: Any, values: Any) -> Any:
         sid = s['properties']['sheetId']
         cells = cell_map(s)
         for i in range(len(values)):
             cell = cells.get((r, c+i), {})
             if 'formulaValue' in cell.get('userEnteredValue', {}) or cell.get('textFormatRuns') or cell.get('chipRuns'):
-                raise ValueError('A target cell contains a formula or rich text; refusing to overwrite it.')
+                raise ConflictError('A target cell contains a formula or rich text; refusing to overwrite it.')
             for merged in s.get('merges', []):
                 if (merged.get('startRowIndex', 0) <= r < merged.get('endRowIndex', 0)
                         and merged.get('startColumnIndex', 0) <= c+i < merged.get('endColumnIndex', 0)):
-                    raise ValueError('A target cell is merged; refusing to change the existing layout.')
+                    raise ConflictError('A target cell is merged; refusing to change the existing layout.')
         typed = [{'userEnteredValue': entered(v)} for v in values]
         requests.append({'updateCells': {'start': {'sheetId': sid, 'rowIndex': r, 'columnIndex': c},
                                         'rows': [{'values': typed}], 'fields': 'userEnteredValue'}})
@@ -325,7 +327,7 @@ def prepare(data, job, payload):
                                         'rows': [{'values': links}], 'fields': 'userEnteredFormat.textFormat.link'}})
         writes.append({'sheet_id': sid, 'row': r, 'column': c, 'values': [entered(v) for v in values]})
 
-    def get_sheet(name):
+    def get_sheet(name: Any) -> Any:
         if name in by_name:
             return by_name[name]
         sid = max(used, default=0) + 1
@@ -346,7 +348,7 @@ def prepare(data, job, payload):
                     requests.append({'repeatCell': {'range': {'sheetId': sid, 'startRowIndex': r,
                         'endRowIndex': 1 if r == 0 else row_count, 'startColumnIndex': c, 'endColumnIndex': c+1},
                         'cell': {'userEnteredFormat': fmt}, 'fields': 'userEnteredFormat'}})
-        widths = next((b['columnMetadata'] for b in main.get('data', []) if b.get('columnMetadata')), [])
+        widths: list[Any] = next((b['columnMetadata'] for b in main.get('data', []) if b.get('columnMetadata')), [])
         for c in range(8):
             width = widths[c].get('pixelSize', 175) if c < len(widths) else 175
             requests.append({'updateDimensionProperties': {'range': {'sheetId': sid, 'dimension': 'COLUMNS',
@@ -358,7 +360,7 @@ def prepare(data, job, payload):
 
     if payload.get('job_status'):
         write(main, job['row'] - 1, 3, [payload['job_status']])
-    desired = {'Prijave': {}}
+    desired: dict[str, dict[str, Any]] = {'Prijave': {}}
     for item in payload['cases']:
         cid = item['id']
         desired['Prijave'][cid] = [cid, job['id'], job['company'], job['title'], item.get('applied_date'),
@@ -379,7 +381,7 @@ def prepare(data, job, payload):
         for cid in proposed_ids & existing.keys():
             r = existing[cid]
             if records[r][1] != job['id']:
-                raise ValueError('Application ID belongs to another job; refusing overwrite.')
+                raise ConflictError('Application ID belongs to another job; refusing overwrite.')
             write(s, r, 0, target.get(cid, [''] * 8))
         new = [(cid, v) for cid, v in target.items() if cid not in existing]
         last_used = max((r + 1 for (r, c), cell in cell_map(s).items()
@@ -405,7 +407,7 @@ def prepare(data, job, payload):
     return {'requests': requests, 'writes': writes, 'additions': additions}
 
 
-def matches_plan(data, plan):
+def matches_plan(data: Any, plan: Any) -> Any:
     by_id = {s['properties']['sheetId']: s for s in data.get('sheets', [])}
     for addition in plan['additions']:
         if by_id.get(addition['sheet_id'], {}).get('properties', {}).get('title') != addition['title']:
@@ -421,7 +423,7 @@ def matches_plan(data, plan):
     return True
 
 
-def formatting(data):
+def formatting(data: Any) -> Any:
     """Static existing-sheet presentation for before/after verification."""
     out = {'document': {k: copy.deepcopy(data[k]) for k in ('properties', 'namedRanges', 'developerMetadata') if k in data}}
     for s in data.get('sheets', []):
@@ -438,7 +440,7 @@ def formatting(data):
     return out
 
 
-def apply(proposal_id):
+def apply(proposal_id: str) -> Any:
     with write_lock():
         with store.connection() as con:
             doc = con.execute('SELECT trace_id FROM document_proposals WHERE proposal_id=?', (proposal_id,)).fetchone()
@@ -449,7 +451,7 @@ def apply(proposal_id):
             store.TRACE_ID.reset(trace)
 
 
-def _apply_locked(proposal_id):
+def _apply_locked(proposal_id: str) -> Any:
     """Human-confirmed entry point. Durable journal handles ambiguous network outcomes."""
     from jobtracker import proposals
     # The public apply() holds the interprocess lock for recovery, validation and write.
@@ -469,7 +471,7 @@ def _apply_locked(proposal_id):
             "WHERE p.state='pending' AND d.document_id=? AND d.outcome IN ('sending','uncertain') AND p.id<>?",
             (config.SPREADSHEET_ID, proposal_id)).fetchall()
     if unsettled:
-        raise ValueError('Another proposal has an unresolved write. Confirm that proposal first so its outcome can be checked.')
+        raise UncertainWriteError('Another proposal has an unresolved write. Confirm that proposal first so its outcome can be checked.')
     plan = json.loads(doc['journal']) if doc['journal'] else None
     if plan and matches_plan(current, plan):
         finish(proposal_id, backup, plan, current, json.loads(doc['snapshot']), recovered=True)
@@ -481,7 +483,7 @@ def _apply_locked(proposal_id):
     # validate() refreshes the workbook; take a fresh snapshot to detect edits during validation.
     current = snapshot()
     if digest(current) != row['workbook_hash']:
-        raise ValueError('Document changed during validation. Create a new proposal.')
+        raise ConflictError('Document changed during validation. Create a new proposal.')
     plan = prepare(current, job, payload)
     backup.parent.mkdir(parents=True, exist_ok=True)
     backup.write_text(json.dumps({'document_id': config.SPREADSHEET_ID, 'before': current, 'plan': plan},
@@ -503,16 +505,16 @@ def _apply_locked(proposal_id):
         try:
             after = snapshot()
         except Exception:
-            raise ValueError('Write outcome uncertain. Reopen review when online; the server will verify before retrying.') from None
+            raise UncertainWriteError('Write outcome uncertain. Reopen review when online; the server will verify before retrying.') from None
         if not matches_plan(after, plan):
-            raise ValueError('Write not confirmed. Reopen review to verify the document before another attempt.') from None
+            raise UncertainWriteError('Write not confirmed. Reopen review to verify the document before another attempt.') from None
     if not matches_plan(after, plan):
-        raise ValueError('Post-write values differ. Inspect the document; do not retry blindly.')
+        raise UncertainWriteError('Post-write values differ. Inspect the document; do not retry blindly.')
     finish(proposal_id, backup, plan, after, current)
     return str(backup)
 
 
-def finish(proposal_id, backup, plan, after, before, recovered=False):
+def finish(proposal_id: str, backup: Any, plan: Any, after: Any, before: Any, recovered: bool=False) -> Any:
     original = formatting(before)
     actual = formatting(after)
     preserved = all(actual.get(sid) == fmt for sid, fmt in original.items())
@@ -526,7 +528,7 @@ def finish(proposal_id, backup, plan, after, before, recovered=False):
         raise ValueError('Values were saved, but presentation changed concurrently. Inspect the document; this proposal will not be replayed.')
 
 
-def resolve_uncertain(proposal_id):
+def resolve_uncertain(proposal_id: str) -> Any:
     """Local human review only: archive an uncertain attempt, never replay or undo it."""
     with write_lock():
         with store.connection() as con:
