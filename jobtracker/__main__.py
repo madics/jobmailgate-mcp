@@ -13,11 +13,13 @@ def main():
         "sheets-verify": "Create and modify a test copy to verify Sheets writes",
         "review": "Open the optional local review and correction interface",
     }.items():
-        commands.add_parser(name, help=help_text)
+        command = commands.add_parser(name, help=help_text)
+        if name == 'serve':
+            command.add_argument('--api-version', choices=('v1', 'v2'), default='v2')
     args = parser.parse_args()
     if args.command == "serve":
         from .mcp_server import main as serve
-        serve()
+        serve(args.api_version)
     elif args.command == "auth":
         from . import gmail
         gmail.service(interactive=True)

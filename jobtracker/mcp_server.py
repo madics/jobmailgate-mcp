@@ -149,8 +149,73 @@ def apply_changes(proposal_ids: list[str]) -> dict:
     """Apply 1–500 validated proposals WITHOUT additional human approval. One proposal per job; conflicts are skipped. Writes are journaled, idempotent, and chunked (50 jobs / 1 MiB). Uncertain writes stop later chunks."""
     return batch.apply_changes(proposal_ids)
 
-def main():
-    mcp.run(transport='stdio')
+def create_server(api_version='v2'):
+    """Select one interface; v1 and v2 share the same implementation."""
+    if api_version == 'v1':
+        return mcp
+    if api_version != 'v2':
+        raise ValueError('api_version must be v1 or v2')
+    from .domain.models import Proposal, AnalysisFacts, RunSummary, WriteResult
+    server = TracedFastMCP('Job Application Tracker', instructions=mcp.instructions.replace(
+        'propose_excel_changes', 'propose_changes').replace('facts_json', 'facts'))
+    server.api_version = 'v2'
+    names = ['list_jobs', 'search_job', 'list_header_candidates', 'read_candidate_messages',
+             'assign_candidate_messages', 'review_status', 'read_application_history',
+             'read_approved_messages', 'read_new_approved_messages']
+    for name in names:
+        server.add_tool(globals()[name])
+
+    @server.tool(name='propose_changes')
+    def propose_changes(job_id: str, proposal: Proposal, run_id: str = '') -> dict:
+        """Prepare typed changes; apply_changes performs the validated write."""
+        payload = proposal.model_dump(mode='json', exclude_unset=True)
+        payload.setdefault('cases', [])
+        return {'proposal_id': batch.create(job_id, payload, run_id), 'state': 'ready_to_apply'}
+
+    @server.tool(name='complete_job_analysis')
+    def finish(run_id: str, job_id: str, message_ids: list[str], outcome: str,
+               note: str = '', facts: AnalysisFacts | None = None) -> dict:
+        """Complete analysis only after dates, phases and evidence are saved."""
+        return runs.complete(run_id, job_id, message_ids, outcome, note,
+                             facts.model_dump_json(exclude_unset=True) if facts else '')
+
+    @server.tool(name='search_jobs')
+    def search_group(job_ids: list[str], mode: str = 'updates') -> dict:
+        """Discover selected catalog jobs; cached mode never calls Gmail."""
+        return RunSummary.model_validate(runs.search_jobs(job_ids, mode)).model_dump(mode='json', exclude_none=True)
+
+    @server.tool(name='search_all_jobs')
+    def search_catalog(mode: str = 'updates') -> dict:
+        """Discover the current catalog. Use get_run_status to inspect an existing run."""
+        entries, _ = workbook.refresh()
+        if not entries:
+            return {'results': []}
+        with workbook.catalog_scope(entries):
+            return search_group([entry['id'] for entry in entries], mode)
+
+    @server.tool(name='get_run_status')
+    def get_run_status(run_id: str) -> dict:
+        """Read a saved run without starting a Gmail search."""
+        return RunSummary.model_validate(runs.status(run_id)).model_dump(mode='json', exclude_none=True)
+
+    @server.tool(name='apply_changes')
+    def apply_group(proposal_ids: list[str]) -> dict:
+        """Apply prepared changes with complete, ordered per-proposal outcomes."""
+        result = batch.apply_changes(proposal_ids)
+        for index, item in enumerate(result['results']):
+            typed = WriteResult.model_validate(item)
+            value = typed.model_dump(mode='json', exclude_none=True)
+            if typed.error:
+                from .domain.errors import ApplicationError, ErrorCode
+                code = {'conflict': ErrorCode.CONFLICT, 'uncertain': ErrorCode.UNCERTAIN}.get(typed.state, ErrorCode.INVALID_INPUT)
+                value['error'] = ApplicationError(code, typed.error).response()
+            result['results'][index] = value
+        return result
+    return server
+
+
+def main(api_version='v2'):
+    create_server(api_version).run(transport='stdio')
 
 
 if __name__ == '__main__':

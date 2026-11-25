@@ -27,6 +27,8 @@ def token_counter():
 
 
 class TracedFastMCP(FastMCP):
+    api_version = 'v1'
+
     async def call_tool(self, name, arguments):
         trace_id = uuid.uuid4().hex
         context_token = store.TRACE_ID.set(trace_id)
@@ -40,6 +42,12 @@ class TracedFastMCP(FastMCP):
             input_text = serialized(arguments)
             error_type = None
             try:
+                if self.api_version == 'v2':
+                    schemas = {tool.name: tool.inputSchema for tool in await self.list_tools()}
+                    if name not in schemas:
+                        raise ValueError('Unknown tool name.')
+                    if set(arguments) - set(schemas[name].get('properties', {})):
+                        raise ValueError('Unknown tool argument.')
                 result = await super().call_tool(name, arguments)
                 if isinstance(result, tuple) and isinstance(result[1], dict):
                     payload = result[1]
@@ -53,7 +61,27 @@ class TracedFastMCP(FastMCP):
                     raise TypeError('Traced tools must return structured dictionaries.')
             except Exception as error:
                 error_type = type(error).__name__
-                payload = {'error': str(error)}
+                if self.api_version == 'v1':
+                    payload = {'error': str(error)}
+                else:
+                    from .domain.errors import ApplicationError, ErrorCode
+                    cause = error
+                    while cause.__cause__ is not None:
+                        cause = cause.__cause__
+                    if isinstance(cause, ApplicationError):
+                        failure = cause
+                    elif isinstance(cause, ValueError):
+                        failure = ApplicationError(ErrorCode.INVALID_INPUT, str(cause))
+                    elif isinstance(cause, PermissionError):
+                        failure = ApplicationError(ErrorCode.AUTHORIZATION, 'Authorization failed.')
+                    elif isinstance(cause, FileNotFoundError):
+                        failure = ApplicationError(ErrorCode.NOT_FOUND, 'Required local resource not found.')
+                    elif isinstance(cause, (TimeoutError, ConnectionError)):
+                        failure = ApplicationError(ErrorCode.UPSTREAM, 'Upstream request failed.', retryable=True)
+                    else:
+                        logging.getLogger(__name__).exception('Tool failure; trace_id=%s', trace_id)
+                        failure = ApplicationError(ErrorCode.INTERNAL, 'Internal error. Inspect the trace log.')
+                    payload = {'error': failure.response()}
 
             output_text = serialized(payload)
             input_tokens = count_tokens(input_text)
