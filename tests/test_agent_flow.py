@@ -69,7 +69,7 @@ class AgentFlow(AgentFixture, unittest.TestCase):
         job_id = self.jobs[0]['id']
         agent_flow.search(job_id)
         agent_flow.read_candidates(job_id, ['m1'])
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute('INSERT INTO messages VALUES(?,?,?,?,?,?)', (job_id, 'm1', 't1', 'rejected', None, '{}'))
         with self.assertRaises(ValueError): agent_flow.read_candidates(job_id, ['m1'])
         with self.assertRaises(ValueError): agent_flow.assign(job_id, ['m1'], label='New')
@@ -89,7 +89,7 @@ class AgentFlow(AgentFixture, unittest.TestCase):
         agent_flow.search(job_id)
         agent_flow.read_candidates(job_id, ['m1'])
         assignment = agent_flow.assign(job_id, ['m1'], label='First')
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute('INSERT INTO messages VALUES(?,?,?,?,?,?)', (job_id, 'm1', 't1', 'pending', None, '{}'))
         response = ui.app.test_client().post('/review', headers={'Host':f'127.0.0.1:{ui.port}'}, data={'key':ui.key, 'job_id':job_id, 'action_m1':'reject'})
         self.assertEqual(response.status_code, 302)
@@ -104,7 +104,7 @@ class AgentFlow(AgentFixture, unittest.TestCase):
         agent_flow.search(job_id)
         agent_flow.read_candidates(job_id, ['m1'])
         assignment = agent_flow.assign(job_id, ['m1'], label='First')
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute('INSERT INTO messages VALUES(?,?,?,?,?,?)', (job_id, 'm1', 't1', 'rejected', None, '{}'))
         self.assertEqual(gmail.approved(job_id), [])
         with self.assertRaises(ValueError):

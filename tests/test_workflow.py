@@ -25,7 +25,7 @@ class Workflow(unittest.TestCase):
         for p in self.patches: p.start()
         self.job = workbook.refresh()[0][0]
         self.msg = {'id':'m1','thread_id':'t1','internal_date':'1700000000000','headers':[{'name':'Subject','value':'<script>alert(1)</script>'}], 'bodies':[{'mimeType':'text/plain','text':'Secret content'}], 'attachments':[]}
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute('INSERT INTO messages VALUES(?,?,?,?,?,?)', (self.job['id'], 'm1', 't1', 'pending', None, json.dumps(self.msg)))
 
     def tearDown(self):
@@ -52,7 +52,7 @@ class Workflow(unittest.TestCase):
             self.assertIsNotNone(row['case_id'])
 
     def approved_case(self):
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute('INSERT INTO cases VALUES(?,?,?,?)', ('case1', self.job['id'], 'First', store.now()))
             con.execute("UPDATE messages SET state='approved',case_id='case1'")
         return {'job_status':'1 U toku','cases':[{'id':'case1','applied_date':'2024-01-01','status':'1 U toku','sources':['m1'], 'stages':[{'number':1,'assigned_date':'2024-01-02','description':'HR interview','sources':['m1']}]}]}
@@ -207,7 +207,7 @@ class Workflow(unittest.TestCase):
         wb.save(self.book); wb.close()
         second = workbook.refresh()[0][1]
         other_message = {'id':'m2','thread_id':'t2','internal_date':'1700000000001','headers':[{'name':'Subject','value':'Other application'}], 'bodies':[{'mimeType':'text/html','text':'<p>Relevant message</p><div class="recommended-jobs">Ad for a different role</div>'}], 'attachments':[]}
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute('INSERT INTO messages VALUES(?,?,?,?,?,?)', (second['id'], 'm2','t2','pending',None,json.dumps(other_message)))
         client = ui.app.test_client()
         first = client.get('/?key='+ui.key+'&job_id='+self.job['id'], headers={'Host':'127.0.0.1:8765'})
@@ -220,7 +220,7 @@ class Workflow(unittest.TestCase):
         self.assertNotIn(b'&lt;div', second_page.data)
 
     def test_existing_pending_is_reassessed_without_changing_approval(self):
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute('INSERT INTO cases VALUES(?,?,?,?)', ('case1', self.job['id'], 'First', store.now()))
             con.execute("INSERT INTO messages VALUES(?,?,?,?,?,?)", (self.job['id'],'approved','thread','approved','case1',json.dumps(self.msg)))
         counts = gmail.assess_pending(self.job, [self.job])
@@ -322,7 +322,7 @@ class Workflow(unittest.TestCase):
             old_rows = list(before.worksheets[0].values)
             before.close()
             selected = workbook.refresh()[0][0]
-            with store.connection() as con:
+            with store.connection(write=True) as con:
                 con.execute('INSERT INTO cases VALUES(?,?,?,?)', ('case-real', selected['id'], 'sample', store.now()))
                 con.execute('INSERT INTO messages VALUES(?,?,?,?,?,?)', (selected['id'], 'mail-real', 'thread-real', 'approved', 'case-real', json.dumps(self.msg)))
             payload = {'cases':[{'id':'case-real','status':'1 U toku','sources':['mail-real'], 'stages':[{'number':1,'assigned_date':'2026-01-01','description':'Intervju','sources':['mail-real']}]}]}

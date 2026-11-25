@@ -29,21 +29,100 @@ CREATE TABLE IF NOT EXISTS run_documents(run_id TEXT PRIMARY KEY, document_id TE
 CREATE TABLE IF NOT EXISTS write_batches(id TEXT PRIMARY KEY, document_id TEXT NOT NULL, proposal_ids TEXT NOT NULL, before_state TEXT NOT NULL, plan TEXT NOT NULL, outcome TEXT NOT NULL, trace_id TEXT, created_at TEXT NOT NULL);
 '''
 
+SCHEMA_VERSION = 2
+_INITIALIZED = set()
+
+
+def _migration_one(con):
+    for statement in SCHEMA.split(';'):
+        if statement.strip():
+            con.execute(statement)
+    additions = [('header_candidates','active','INTEGER NOT NULL DEFAULT 1'),
+                 ('document_proposals','trace_id','TEXT'),
+                 ('operation_runs','source_id',"TEXT NOT NULL DEFAULT ''"),
+                 ('operation_runs','account',"TEXT NOT NULL DEFAULT ''"),
+                 ('analysis_results','account',"TEXT NOT NULL DEFAULT ''")]
+    for table, column, declaration in additions:
+        if column not in {row[1] for row in con.execute(f'PRAGMA table_info({table})')}:
+            con.execute(f'ALTER TABLE {table} ADD COLUMN {column} {declaration}')
+
+
+def _migration_two(con):
+    columns = list(con.execute('PRAGMA table_info(analysis_results)'))
+    if 'account' not in {row[1] for row in columns if row[5]}:
+        con.execute('ALTER TABLE analysis_results RENAME TO analysis_results_previous')
+        con.execute("CREATE TABLE analysis_results(job_id TEXT NOT NULL, message_id TEXT NOT NULL, outcome TEXT NOT NULL, note TEXT NOT NULL, run_id TEXT NOT NULL, completed_at TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', PRIMARY KEY(job_id,message_id,account))")
+        con.execute('INSERT INTO analysis_results SELECT job_id,message_id,outcome,note,run_id,completed_at,account FROM analysis_results_previous')
+        con.execute('DROP TABLE analysis_results_previous')
+    for name, table, fields in [
+        ('cases_job','cases','job_id,created_at'),
+        ('headers_active','header_candidates','job_id,active'),
+        ('proposals_pending','proposals','job_id,state'),
+        ('assignments_case','agent_assignments','case_id'),
+        ('receipts_account','analysis_receipts','job_id,account,version'),
+        ('run_jobs_job','run_jobs','job_id,run_id')]:
+        con.execute(f'CREATE INDEX IF NOT EXISTS {name} ON {table}({fields})')
+
+
+MIGRATIONS = {1: _migration_one, 2: _migration_two}
+
+
+def initialize(state=None):
+    """Adopt legacy state transactionally; back up before changing any schema."""
+    from pathlib import Path
+    from filelock import FileLock
+    import uuid
+    state = Path(state or config.STATE)
+    state.mkdir(parents=True, exist_ok=True)
+    path = state / 'state.sqlite3'
+    backup = None
+    with FileLock(str(state / 'database-init.lock'), timeout=30):
+        existed = path.exists() and path.stat().st_size > 0
+        con = sqlite3.connect(path, timeout=30, isolation_level=None)
+        try:
+            version = con.execute('PRAGMA user_version').fetchone()[0]
+            if version > SCHEMA_VERSION:
+                raise ValueError('Database schema is newer than this application; upgrade the application.')
+            if version < SCHEMA_VERSION:
+                if existed:
+                    folder = state / 'database-backups'
+                    folder.mkdir(exist_ok=True)
+                    backup = folder / ('schema-' + str(version) + '-' + uuid.uuid4().hex + '.sqlite3')
+                    target = sqlite3.connect(backup)
+                    try:
+                        con.backup(target)
+                    finally:
+                        target.close()
+                con.execute('BEGIN IMMEDIATE')
+                try:
+                    for number in range(version + 1, SCHEMA_VERSION + 1):
+                        MIGRATIONS[number](con)
+                        con.execute(f'PRAGMA user_version={number}')
+                    con.commit()
+                except BaseException:
+                    con.rollback()
+                    raise
+            con.execute('PRAGMA journal_mode=WAL')
+        finally:
+            con.close()
+        _INITIALIZED.add(path.resolve())
+    return backup
+
+
 @contextmanager
-def connection():
-    config.STATE.mkdir(parents=True, exist_ok=True)
-    con = sqlite3.connect(config.STATE / 'state.sqlite3', timeout=30)
+def connection(write=False, state=None):
+    state = state or config.STATE
+    path = state / 'state.sqlite3'
+    if path.resolve() not in _INITIALIZED or not path.exists():
+        # Compatibility for direct Python integrations. CLI initializes at startup.
+        initialize(state)
+    con = sqlite3.connect(path, timeout=30, isolation_level=None)
     con.row_factory = sqlite3.Row
     try:
-        con.executescript(SCHEMA)
-        if 'active' not in {row['name'] for row in con.execute('PRAGMA table_info(header_candidates)')}:
-            con.execute('ALTER TABLE header_candidates ADD COLUMN active INTEGER NOT NULL DEFAULT 1')
-        if 'trace_id' not in {row['name'] for row in con.execute('PRAGMA table_info(document_proposals)')}:
-            con.execute('ALTER TABLE document_proposals ADD COLUMN trace_id TEXT')
-        for table, column in (('operation_runs','source_id'),('operation_runs','account'),('analysis_results','account')):
-            if column not in {row['name'] for row in con.execute(f'PRAGMA table_info({table})')}:
-                con.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
-        con.execute('BEGIN IMMEDIATE')
+        con.execute('PRAGMA busy_timeout=30000')
+        if not write:
+            con.execute('PRAGMA query_only=ON')
+        con.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
         yield con
         con.commit()
     except BaseException:
@@ -52,8 +131,25 @@ def connection():
     finally:
         con.close()
 
+
+class SQLiteRepository:
+    """Explicit read/write units of work bound to one state directory."""
+    def __init__(self, state):
+        self.state = state
+
+    def initialize(self):
+        return initialize(self.state)
+
+    def read(self):
+        return connection(state=self.state)
+
+    def write(self):
+        return connection(write=True, state=self.state)
+
+
 def now():
-    return datetime.now(timezone.utc).isoformat()
+    from jobtracker.runtime import current
+    return current().clock().isoformat()
 
 def audit(event, **data):
     if TRACE_ID.get() is not None:

@@ -179,7 +179,7 @@ class SheetsFixture:
         self.addCleanup(self.tmp.cleanup)
         sheets.save_binding(sheets.discover_binding(self.api.data))
         self.job = workbook.refresh()[0][0]
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute('INSERT INTO cases VALUES(?,?,?,?)', ('case1', self.job['id'], 'First', store.now()))
             con.execute('INSERT INTO cases VALUES(?,?,?,?)', ('case2', self.job['id'], 'Second', store.now()))
             for cid, mid in [('case1', 'm1'), ('case2', 'm2')]:

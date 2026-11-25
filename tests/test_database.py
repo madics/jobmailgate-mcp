@@ -1,0 +1,98 @@
+import sqlite3
+from contextlib import contextmanager, closing
+import tempfile
+import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from unittest.mock import patch
+
+from jobtracker import store, config
+
+
+@contextmanager
+def opened(path):
+    with closing(sqlite3.connect(path)) as con:
+        with con:
+            yield con
+
+
+class Migrations(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.state = Path(self.tmp.name)
+        context = patch.object(config, 'STATE', self.state)
+        context.start()
+        self.addCleanup(context.stop)
+
+    def legacy(self):
+        with opened(self.state/'state.sqlite3') as con:
+            con.executescript(store.SCHEMA)
+            con.execute("INSERT INTO cases VALUES('case','job','Original label','date')")
+            con.execute("INSERT INTO proposals VALUES('proposal','job','{}','hash','pending','date')")
+            con.execute("INSERT INTO write_batches VALUES('batch','document','[]','{}','{}','uncertain','trace','date')")
+            con.execute("INSERT INTO analysis_results VALUES('job','message','no_change','original note','run','date','')")
+
+    def test_legacy_is_backed_up_and_preserved(self):
+        self.legacy()
+        backup = store.initialize()
+        self.assertTrue(backup.is_file())
+        with opened(backup) as con:
+            self.assertEqual(con.execute('PRAGMA user_version').fetchone()[0], 0)
+            self.assertEqual(con.execute('SELECT label FROM cases').fetchone()[0], 'Original label')
+        with store.connection() as con:
+            self.assertEqual(con.execute('PRAGMA user_version').fetchone()[0], 2)
+            self.assertEqual(con.execute('SELECT state FROM proposals').fetchone()[0], 'pending')
+            self.assertEqual(con.execute('SELECT outcome FROM write_batches').fetchone()[0], 'uncertain')
+            self.assertEqual(con.execute('SELECT account FROM analysis_results').fetchone()[0], '')
+        self.assertIsNone(store.initialize())
+        self.assertEqual(len(list((self.state/'database-backups').glob('*.sqlite3'))), 1)
+
+    def test_accounts_have_independent_analysis_results(self):
+        store.initialize()
+        with store.connection(write=True) as con:
+            for account in ['first', 'second']:
+                con.execute('INSERT INTO analysis_results VALUES(?,?,?,?,?,?,?)', ('job','message','no_change','','run','date',account))
+        with store.connection() as con:
+            self.assertEqual(con.execute('SELECT count(*) FROM analysis_results').fetchone()[0], 2)
+
+    def test_failed_migration_rolls_back(self):
+        self.legacy()
+        def fail(con):
+            con.execute('CREATE TABLE must_rollback(id TEXT)')
+            raise RuntimeError('interrupted migration')
+        with patch.dict(store.MIGRATIONS, {2:fail}):
+            with self.assertRaises(RuntimeError):
+                store.initialize()
+        with opened(self.state/'state.sqlite3') as con:
+            self.assertEqual(con.execute('PRAGMA user_version').fetchone()[0], 0)
+            self.assertIsNone(con.execute("SELECT name FROM sqlite_master WHERE name='must_rollback'").fetchone())
+            self.assertEqual(con.execute('SELECT count(*) FROM cases').fetchone()[0], 1)
+
+    def test_newer_schema_is_refused(self):
+        with opened(self.state/'state.sqlite3') as con:
+            con.execute('PRAGMA user_version=999')
+        with self.assertRaisesRegex(ValueError, 'newer'):
+            store.initialize()
+
+    def test_concurrent_initialization(self):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            list(pool.map(lambda _:store.initialize(self.state), range(2)))
+        with store.connection() as con:
+            self.assertEqual(con.execute('PRAGMA user_version').fetchone()[0], 2)
+
+    def test_read_does_not_reserve_writer_or_allow_writes(self):
+        store.initialize()
+        with store.connection() as reader:
+            self.assertEqual(reader.execute('PRAGMA journal_mode').fetchone()[0], 'wal')
+            reader.execute('SELECT * FROM cases').fetchall()
+            with store.connection(write=True) as writer:
+                writer.execute("INSERT INTO cases VALUES('case','job','label','date')")
+            with self.assertRaises(sqlite3.OperationalError):
+                reader.execute("INSERT INTO cases VALUES('other','job','label','date')")
+
+    def test_normal_reads_do_not_initialize_schema(self):
+        store.initialize()
+        with patch.object(store,'initialize',side_effect=AssertionError('unexpected schema work')):
+            with store.connection() as con:
+                self.assertEqual(con.execute('SELECT count(*) FROM cases').fetchone()[0], 0)

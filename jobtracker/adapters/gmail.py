@@ -76,7 +76,7 @@ def message_data(message, fetch_part=None):
 def assess_pending(job, other_jobs):
     import json
     counts = {'matched': 0, 'ambiguous': 0, 'excluded': 0}
-    with store.connection() as con:
+    with store.connection(write=True) as con:
         rows = con.execute("SELECT message_id,snapshot FROM messages WHERE job_id=? AND state='pending'", (job['id'],)).fetchall()
         for row in rows:
             classification, signals = matching.classify(job, json.loads(row['snapshot']), other_jobs)
@@ -118,6 +118,6 @@ def approved(job_id, since=None, new_only=False):
         result.append(msg)
         store.audit('approved_read', job_id=job_id, message=msg)
     if result:
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.executemany('INSERT OR REPLACE INTO deliveries VALUES(?,?,?,?)', [(job_id, msg['id'], msg['case_id'], store.now()) for msg in result])
     return sorted(result, key=lambda x: int(x.get('internal_date') or 0))

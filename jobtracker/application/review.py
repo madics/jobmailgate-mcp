@@ -98,7 +98,7 @@ def context(selected_id=None, show_excluded=False):
 
 def correct(job_id, form):
     workbook.job(job_id)
-    with store.connection() as con:
+    with store.connection(write=True) as con:
         rows = con.execute(sql.REVIEW_CORRECT_SELECT, (job_id,)).fetchall()
         existing = {r['id'] for r in con.execute(sql.REVIEW_CORRECT_SELECT_2, (job_id,))}
         new_cases = {}

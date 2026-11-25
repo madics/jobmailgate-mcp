@@ -92,7 +92,7 @@ def apply_excel(ids):
                 journal.write_text(json.dumps({'proposal_ids':applied,'workbook':str(config.WORKBOOK),'backup':str(backup),'before_hash':fingerprint,
                                               'after_hash': hashlib.sha256(temporary.read_bytes()).hexdigest(),'outcome':'sending','trace_id':store.TRACE_ID.get()}))
                 os.replace(temporary, config.WORKBOOK)
-                with store.connection() as con:
+                with store.connection(write=True) as con:
                     con.executemany("UPDATE proposals SET state='applied' WHERE id=?", [(pid,) for pid in applied])
                 content=json.loads(journal.read_text())
                 content['outcome']='applied'
@@ -113,7 +113,7 @@ def recover_excel():
             continue
         actual=workbook.fingerprint()
         if actual == journal['after_hash']:
-            with store.connection() as con:
+            with store.connection(write=True) as con:
                 con.executemany("UPDATE proposals SET state='applied' WHERE id=?",[(pid,) for pid in journal['proposal_ids']])
             journal['outcome']='applied'
         elif actual == journal['before_hash']:

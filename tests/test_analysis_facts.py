@@ -85,7 +85,7 @@ class PersistedAnalysis(AgentFixture, unittest.TestCase):
     def test_approved_delivery_is_valid_read_evidence(self):
         jid, run, facts = self.prepare()
         batch.apply_changes([batch.create(jid, facts, run)])
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute('DELETE FROM candidate_reads WHERE job_id=?', (jid,))
         self.assertEqual(runs.complete(run, jid, ['m1'], 'no_change', facts_json=json.dumps(facts))['state'], 'completed')
 
@@ -106,14 +106,14 @@ class PersistedAnalysis(AgentFixture, unittest.TestCase):
 
     def test_old_checkpoint_is_recovered_from_cache_without_any_gmail_client(self):
         jid, run, facts = self.prepare()
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute('INSERT INTO analysis_results VALUES(?,?,?,?,?,?,?)',
                         (jid, 'm1', 'no_change', 'Legacy checkpoint.', run, store.now(), mail_cache.account_key()))
         with patch.object(gmail, 'service', side_effect=AssertionError('Gmail must not be used')):
             recovered = runs.search_jobs([jid], mode='cached')
             self.assertEqual(recovered['results'][0]['analysis_candidates'], 1)
             self.assertEqual(agent_flow.read_candidates(jid, ['m1'], cache_only=True)['messages'][0]['id'], 'm1')
-            with store.connection() as con:
+            with store.connection(write=True) as con:
                 con.execute('UPDATE mail_cache SET body=NULL')
             with self.assertRaisesRegex(ValueError, 'not cached'):
                 agent_flow.read_candidates(jid, ['m1'], cache_only=True)

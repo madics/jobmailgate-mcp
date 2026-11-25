@@ -47,7 +47,7 @@ def run():
         if stage is None:
             raise ValueError('All 100 stage sheets exist; choose a separate smaller verification document.')
         cid = 'verification-' + uuid.uuid4().hex
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute('INSERT INTO cases VALUES(?,?,?,?)', (cid, job['id'], 'Verification only', store.now()))
         payload = {'job_status': status, 'cases': [{'id': cid, 'status': status, 'sources': [],
             'applied_date': date.today().isoformat(), 'stages': [{'number': stage,

@@ -57,7 +57,7 @@ def encoded_size(plan):
 
 
 def finish_batch(bid, ids, outcome):
-    with store.connection() as con:
+    with store.connection(write=True) as con:
         con.execute('UPDATE write_batches SET outcome=? WHERE id=?', (outcome, bid))
         if outcome in ('applied', 'applied_format_changed'):
             con.executemany("UPDATE proposals SET state='applied' WHERE id=?", [(pid,) for pid in ids])
@@ -107,7 +107,7 @@ def commit_chunk(client, before, ids, plan):
     backup.parent.mkdir(parents=True, exist_ok=True)
     record = {'document_id': config.SPREADSHEET_ID, 'proposal_ids': ids, 'before': before, 'plan': plan, 'trace_id': store.TRACE_ID.get()}
     backup.write_text(json.dumps(record, ensure_ascii=False), encoding='utf-8')
-    with store.connection() as con:
+    with store.connection(write=True) as con:
         con.execute('INSERT INTO write_batches VALUES(?,?,?,?,?,?,?,?)', (bid, config.SPREADSHEET_ID, json.dumps(ids),
                     json.dumps(before), json.dumps(plan), 'sending', store.TRACE_ID.get(), store.now()))
     store.audit('batch_write_started', batch_id=bid, proposal_ids=ids, backup=str(backup),

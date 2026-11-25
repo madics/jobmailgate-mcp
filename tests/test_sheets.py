@@ -376,7 +376,7 @@ class SheetsWorkflow(SheetsFixture, unittest.TestCase):
     def test_unresolved_other_proposal_blocks_new_writes(self):
         first = proposals.create(self.job['id'], self.payload)
         second = proposals.create(self.job['id'], self.payload)
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute("UPDATE document_proposals SET outcome='uncertain' WHERE proposal_id=?", (first,))
         with self.assertRaisesRegex(ValueError, 'unresolved write'):
             proposals.apply(second)
@@ -385,7 +385,7 @@ class SheetsWorkflow(SheetsFixture, unittest.TestCase):
     def test_uncertain_write_can_be_closed_only_through_guarded_human_review(self):
         from jobtracker import ui
         pid = proposals.create(self.job['id'], self.payload)
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute("UPDATE document_proposals SET outcome='uncertain' WHERE proposal_id=?", (pid,))
         client = ui.app.test_client()
         headers = {'Host': '127.0.0.1:8765'}

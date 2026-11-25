@@ -102,7 +102,7 @@ class DiscoveryRuns(AgentFixture, unittest.TestCase):
         saved=json.loads(journal.read_text())
         saved['outcome']='sending'
         journal.write_text(json.dumps(saved))
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute("UPDATE proposals SET state='pending' WHERE id=?",(pid,))
         backups=list(config.WORKBOOK.parent.glob('*.backup.xlsx'))
         result=batch.apply_changes([pid])

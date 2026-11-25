@@ -486,7 +486,7 @@ def _apply_locked(proposal_id):
     backup.parent.mkdir(parents=True, exist_ok=True)
     backup.write_text(json.dumps({'document_id': config.SPREADSHEET_ID, 'before': current, 'plan': plan},
                                  ensure_ascii=False), encoding='utf-8')
-    with store.connection() as con:
+    with store.connection(write=True) as con:
         con.execute('UPDATE document_proposals SET journal=?,outcome=? WHERE proposal_id=?',
                     (json.dumps(plan, ensure_ascii=False), 'sending', proposal_id))
     store.audit('sheets_write_started', proposal_id=proposal_id, document_id=config.SPREADSHEET_ID,
@@ -497,7 +497,7 @@ def _apply_locked(proposal_id):
                     body={'requests': plan['requests'], 'includeSpreadsheetInResponse': False}))
         after = snapshot()
     except Exception:
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute('UPDATE document_proposals SET outcome=? WHERE proposal_id=?', ('uncertain', proposal_id))
         store.audit('sheets_write_uncertain', proposal_id=proposal_id, document_id=config.SPREADSHEET_ID)
         try:
@@ -516,7 +516,7 @@ def finish(proposal_id, backup, plan, after, before, recovered=False):
     original = formatting(before)
     actual = formatting(after)
     preserved = all(actual.get(sid) == fmt for sid, fmt in original.items())
-    with store.connection() as con:
+    with store.connection(write=True) as con:
         con.execute("UPDATE proposals SET state='applied' WHERE id=?", (proposal_id,))
         con.execute('UPDATE document_proposals SET outcome=? WHERE proposal_id=?',
                     ('applied' if preserved else 'applied_format_changed', proposal_id))
@@ -536,7 +536,7 @@ def resolve_uncertain(proposal_id):
                 or row['outcome'] not in ('sending', 'uncertain')):
             raise ValueError('No unresolved Sheets write exists for this proposal.')
         current = snapshot()
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute("UPDATE proposals SET state='reviewed_uncertain' WHERE id=?", (proposal_id,))
             con.execute("UPDATE document_proposals SET outcome='reviewed_uncertain' WHERE proposal_id=?", (proposal_id,))
         token = store.TRACE_ID.set(row['trace_id'])

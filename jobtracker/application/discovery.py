@@ -48,7 +48,7 @@ def document(run_id, client=None):
             raise ValueError('Run belongs to another document.')
         return json.loads(row['snapshot'])
     data = sheets.working_data(client)
-    with store.connection() as con:
+    with store.connection(write=True) as con:
         con.execute(sql.DISCOVERY_DOCUMENT_INSERT, (run_id, config.SPREADSHEET_ID, json.dumps(data)))
     return data
 
@@ -89,7 +89,7 @@ def search_jobs(job_ids, mode='updates'):
         by_id = {j['id']: j for j in entries}
         if any(jid not in by_id for jid in job_ids):
             raise ValueError('All jobs must belong to the current catalog.')
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute(sql.DISCOVERY_SEARCH_JOBS_INSERT,
                         (run_id, json.dumps(entries), mode, store.now(), source_identity(), mail_cache.account_key()))
             con.executemany(sql.DISCOVERY_SEARCH_JOBS_INSERT_2, [(run_id, jid) for jid in job_ids])
@@ -104,7 +104,7 @@ def search_jobs(job_ids, mode='updates'):
                         found = {'total': count}
                     else:
                         found = agent_flow.search(jid, limit=100, _session=session)
-                    with store.connection() as con:
+                    with store.connection(write=True) as con:
                         rows = con.execute(sql.DISCOVERY_SEARCH_JOBS_SELECT_2,
                             (jid, mode, mail_cache.account_key(), mode, mail_cache.account_key(), analysis.VERSION)).fetchall()
                         ids = [r['message_id'] for r in rows]
@@ -117,14 +117,14 @@ def search_jobs(job_ids, mode='updates'):
                     results.append({'job_id': jid, 'total_candidates': found['total'], 'analysis_candidates': len(ids),
                                     'pending_proposal_ids': pending, 'state': 'discovered'})
                 except Exception as exc:
-                    with store.connection() as con:
+                    with store.connection(write=True) as con:
                         con.execute(sql.DISCOVERY_SEARCH_JOBS_UPDATE_2, (str(exc), run_id, jid))
                     results.append({'job_id': jid, 'state': 'error', 'error': str(exc)})
         with store.connection() as con:
             unique = con.execute(sql.DISCOVERY_SEARCH_JOBS_SELECT_4, (run_id,)).fetchone()['n']
         measurements['unique_messages'] = unique
     result = {'run_id': run_id, 'mode': mode, 'results': results, 'metrics': measurements}
-    with store.connection() as con:
+    with store.connection(write=True) as con:
         con.execute(sql.DISCOVERY_SEARCH_JOBS_UPDATE_3, (json.dumps(result), run_id))
     store.audit('run_discovery_completed', **result)
     return result
@@ -157,7 +157,7 @@ def complete(run_id, job_id, message_ids, outcome, note='', facts_json=''):
     if not isinstance(message_ids, list) or len(message_ids) != len(set(message_ids)) or any(not isinstance(x, str) for x in message_ids):
         raise ValueError('message_ids must be unique message IDs.')
     with scope(run_id, job_id):
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             row = con.execute(sql.DISCOVERY_COMPLETE_SELECT, (run_id, job_id)).fetchone()
             ids = set(json.loads(row['candidate_ids']))
             if row['state'] == 'error' or not set(message_ids) <= ids:
@@ -178,7 +178,7 @@ def complete(run_id, job_id, message_ids, outcome, note='', facts_json=''):
                 raise ValueError('facts_json is required: save relevant dates/sources even when status is unchanged.') from exc
             saved = history(run_id, job_id) if isinstance(parsed, dict) and parsed.get('cases') else []
             facts = analysis.validate(job_id, message_ids, facts_json, saved)
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             for mid in message_ids:
                 con.execute(sql.DISCOVERY_COMPLETE_INSERT,
                             (job_id, mid, outcome, note, run_id, store.now(), mail_cache.account_key()))

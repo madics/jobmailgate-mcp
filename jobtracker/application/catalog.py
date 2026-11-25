@@ -35,7 +35,7 @@ def refresh():
     keys = [(norm(r['company']), norm(r['title']), norm(r['url'])) for r in entries]
     if len(keys) != len(set(keys)):
         raise ValueError('Duplicate company/title/link rows require manual resolution.')
-    with store.connection() as con:
+    with store.connection(write=True) as con:
         old = con.execute(sql.CATALOG_REFRESH_SELECT).fetchall()
         by_key = {(norm(x['company']), norm(x['title']), norm(x['url'])): x for x in old}
         con.execute(sql.CATALOG_REFRESH_UPDATE)
@@ -60,7 +60,7 @@ def reconcile(old_id, new_id):
     target = next((r for r in entries if r['id'] == new_id), None)
     if not target or old_id == new_id:
         raise ValueError('Invalid replacement job.')
-    with store.connection() as con:
+    with store.connection(write=True) as con:
         old = con.execute(sql.CATALOG_RECONCILE_SELECT, (old_id,)).fetchone()
         if not old:
             raise ValueError('The previous job must be inactive.')

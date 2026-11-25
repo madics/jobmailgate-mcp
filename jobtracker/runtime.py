@@ -19,6 +19,11 @@ class Application:
     settings: Settings
     clock: Callable[[], datetime] = utc_now
 
+    @property
+    def repository(self):
+        from .adapters.database import SQLiteRepository
+        return SQLiteRepository(self.settings.state)
+
     @contextmanager
     def scope(self) -> Iterator['Application']:
         token = CURRENT.set(self)
@@ -46,4 +51,6 @@ def current() -> Application:
 
 
 def create_application(settings: Settings | None = None, *, clock: Callable[[], datetime] = utc_now) -> Application:
-    return Application(settings or Settings.load(), clock)
+    app = Application(settings or Settings.load(), clock)
+    app.repository.initialize()
+    return app

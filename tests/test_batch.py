@@ -18,7 +18,7 @@ class BatchWrites(SheetsFixture, unittest.TestCase):
         ids = [proposals.create(j['id'], {'job_status':'4 Odbili me','cases':[]}) for j in jobs[:2]]
         ids.append(batch.create(jobs[2]['id'], {'job_status':'4 Odbili me','cases':[]}))
         def timeout(pid):
-            with store.connection() as con:
+            with store.connection(write=True) as con:
                 con.execute("UPDATE document_proposals SET outcome='uncertain' WHERE proposal_id=?", (pid,))
             raise TimeoutError('simulated timeout')
         with patch.object(sheets, '_apply_locked', side_effect=timeout) as write:
@@ -35,7 +35,7 @@ class BatchWrites(SheetsFixture, unittest.TestCase):
 
     def test_applied_write_invalidates_run_history_baseline(self):
         jid=self.job['id']
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute('INSERT INTO operation_runs(id,catalog,mode,created_at,source_id,account) VALUES(?,?,?,?,?,?)',
                         ('facts-run',json.dumps([self.job]),'cached',store.now(),runs.source_identity(),mail_cache.account_key()))
             con.execute('INSERT INTO run_jobs(run_id,job_id) VALUES(?,?)',('facts-run',jid))
@@ -55,7 +55,7 @@ class BatchWrites(SheetsFixture, unittest.TestCase):
 
     def test_55_proposals_use_two_writes_and_repeat_is_idempotent(self):
         jobs = self.add_jobs(55)
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             for index,job in enumerate(jobs):
                 con.execute('INSERT INTO cases VALUES(?,?,?,?)',('bulk-'+str(index),job['id'],'Bulk',store.now()))
         ids = [batch.create(j['id'], {'job_status':'4 Odbili me','cases':[{'id':'bulk-'+str(index),'status':'4 Odbili me','sources':[],'stages':[]}]}) for index,j in enumerate(jobs)]
@@ -149,7 +149,7 @@ class BatchWrites(SheetsFixture, unittest.TestCase):
 
     def test_new_records_allocate_distinct_rows_in_shared_sheets(self):
         jobs=self.add_jobs(2)
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute('INSERT INTO cases VALUES(?,?,?,?)',('other',jobs[1]['id'],'Other',store.now()))
         first=batch.create(jobs[0]['id'],self.payload)
         second=batch.create(jobs[1]['id'],{'cases':[{'id':'other','sources':[],'stages':[{'number':1,'description':'Other stage','sources':[]}]}]})
@@ -162,7 +162,7 @@ class BatchWrites(SheetsFixture, unittest.TestCase):
     def test_run_shares_history_and_proposal_snapshot(self):
         jobs=self.add_jobs(3)
         run='saved-run'
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute('INSERT INTO operation_runs(id,catalog,mode,created_at,source_id,account) VALUES(?,?,?,?,?,?)',
                         (run,json.dumps(jobs),'updates',store.now(),runs.source_identity(),mail_cache.account_key()))
             con.executemany('INSERT INTO run_jobs(run_id,job_id) VALUES(?,?)',[(run,j['id']) for j in jobs])

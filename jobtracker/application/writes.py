@@ -8,7 +8,7 @@ def create(job_id, payload, run_id=''):
         job = proposals.validate(job_id, payload)
         baseline = backend().prepare(job, payload, run_id)
         pid = uuid.uuid4().hex
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute(sql.WRITES_CREATE_INSERT, (pid, job_id, json.dumps(payload, ensure_ascii=False), '', 'pending', store.now()))
             con.execute(sql.WRITES_CREATE_INSERT_2, (pid, run_id or None, 2, json.dumps(baseline, ensure_ascii=False)))
             for case in payload['cases']:

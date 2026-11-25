@@ -31,7 +31,7 @@ def get(message_id, kind):
 def put(message_id, kind, value):
     if kind not in ('metadata', 'body'):
         raise ValueError('Invalid cache field')
-    with store.connection() as con:
+    with store.connection(write=True) as con:
         con.execute(f'INSERT INTO mail_cache(account,message_id,{kind}) VALUES(?,?,?) '
                     f'ON CONFLICT(account,message_id) DO UPDATE SET {kind}=excluded.{kind}',
                     (account_key(), message_id, json.dumps(value, ensure_ascii=False)))

@@ -70,7 +70,7 @@ def _search_in_catalog(job_id, offset=0, limit=50, only_unread=False, _session=N
         found = header_search.discover(session['users'], job, jobs, threads, config.START_DATE,
                                        session['queries'], session['threads'], cache_metadata=True)
         found['candidates'] = [item for item in found['candidates'] if item['metadata']['id'] not in rejected]
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute(sql.ASSIGNMENTS__SEARCH_IN_CATALOG_UPDATE, (job_id,))
             for item in found['candidates']:
                 meta = item['metadata']
@@ -112,7 +112,7 @@ def read_candidates(job_id, message_ids, cache_only=False):
             raise ValueError('Message is no longer in the allowed mailbox scope.')
         message['clean_body'] = matching.body_text(message, job)
         result.append(message)
-    with store.connection() as con:
+    with store.connection(write=True) as con:
         con.executemany(sql.ASSIGNMENTS_READ_CANDIDATES_INSERT, [(job_id, message['id'], store.now()) for message in result])
     for message in result:
         store.audit('candidate_read', job_id=job_id, message=message)
@@ -130,7 +130,7 @@ def assign(job_id, message_ids, case_id='', label='', source_job_id='', reassign
         raise ValueError('A label is required for a new application.')
     if not isinstance(reassign, bool):
         raise ValueError('reassign must be a boolean')
-    with store.connection() as con:
+    with store.connection(write=True) as con:
         if case_id and not con.execute(sql.ASSIGNMENTS_ASSIGN_SELECT, (case_id, job_id)).fetchone():
             raise ValueError('Application case does not exist for this job.')
         for mid in message_ids:

@@ -15,7 +15,7 @@ def create(job_id, payload):
         digest = sheets.digest(snapshot)
     else:
         digest = workbook.fingerprint()
-    with store.connection() as con:
+    with store.connection(write=True) as con:
         con.execute('INSERT INTO proposals VALUES(?,?,?,?,?,?)', (proposal_id, job_id, json.dumps(payload, ensure_ascii=False), digest, 'pending', store.now()))
         if snapshot is not None:
             con.execute('INSERT INTO document_proposals(proposal_id,document_id,snapshot,trace_id) VALUES(?,?,?,?)',
@@ -94,7 +94,7 @@ def apply(proposal_id):
             raise ValueError('Workbook changed during preparation; no changes made.')
         shutil.copy2(config.WORKBOOK, backup)
         os.replace(temporary, config.WORKBOOK)
-        with store.connection() as con:
+        with store.connection(write=True) as con:
             con.execute("UPDATE proposals SET state='applied' WHERE id=? AND state='pending'", (proposal_id,))
         store.audit('proposal_applied', proposal_id=proposal_id, backup=str(backup))
         return str(backup)
