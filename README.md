@@ -2,7 +2,8 @@
 
 Lokalni MCP server koji povezuje oglase iz Google Sheets ili Excel tabele sa
 Gmail prepiskom. Coding agent pregleda poruke, razdvaja pokušaje prijave i
-predlaže statuse, faze i datume. Korisnik potvrđuje izmene pre upisa u tabelu.
+utvrđuje statuse, faze i datume. Validirane izmene upisuje kroz MCP bez dodatne
+ručne potvrde. Lokalni interfejs za pregled je opcioni.
 
 **Glavno uputstvo ispod je za Windows, PowerShell, Google Sheets i lokalni Codex.**
 Ako koristiš Excel, prati [Excel varijantu](#excel-varijanta) umesto Sheets koraka.
@@ -18,7 +19,7 @@ Za macOS/Linux i druge MCP klijente pogledaj [druga okruženja](#druga-okruzenja
 
 ```text
 Codex pokreće lokalni MCP → MCP čita tabelu i pretražuje Gmail
-Agent predlaže izmene    → ti potvrđuješ u lokalnom browser interfejsu
+Agent priprema izmene   → MCP proverava izvore i konflikte → grupni upis
 ```
 
 Postoje tri odvojena podešavanja:
@@ -395,7 +396,7 @@ Za projektnu registraciju otvori odgovarajući `.codex/config.toml` umesto ovog
 korisničkog fajla. Putanje i dalje vode do instalacije MCP-a, ne do agentovog repoa.
 
 Zatvori i ponovo otvori Codex klijent da učita registraciju. U Codex CLI-ju
-`/mcp` prikazuje alate; očekuje se **11 alata** iz `job-status` servera.
+`/mcp` prikazuje alate; očekuje se **14 alata** iz `job-status` servera.
 U drugom Codex interfejsu proveri prikaz MCP servera/alata ili sledeći poziv.
 
 Pošalji prvi zahtev:
@@ -407,15 +408,15 @@ Pošalji prvi zahtev:
 `trace_id`. Time proveravaš stvarnu vezu sa MCP-om, ne samo tekstualni odgovor modela.
 
 Ako želiš potvrdu svakog poziva, u isti MCP odeljak možeš dodati
-`default_tools_approval_mode = "prompt"`. To je odvojeno od obavezne lokalne
-potvrde upisa. Posle izmene ponovo učitaj MCP vezu.
+`default_tools_approval_mode = "prompt"`. To je podešavanje MCP klijenta;
+sam server više ne zahteva lokalnu potvrdu upisa. Posle izmene ponovo učitaj MCP vezu.
 
 <a id="prvi-rad"></a>
-## 10. Prođi prvi tok od pretrage do potvrde
+## 10. Prođi prvi tok od pretrage do upisa
 
-Lokalni interfejs je odvojen od MCP procesa: server može da predlaže promene,
-a interfejs služi tebi da ih pregledaš i odobriš. Otvori PowerShell u korenu
-MCP repoa i pokreni:
+Za uobičajeno ažuriranje nije potrebno pokretati browser interfejs. Agent
+priprema validirane predloge i primenjuje ih alatom `apply_changes` bez dodatnog
+odobrenja. Ako želiš opcioni pregled ili ručnu ispravku veza, u korenu repoa pokreni:
 
 ```powershell
 uv run python -m jobtracker review
@@ -430,24 +431,40 @@ U Codex-u zadaj zahtev, zamenjujući naziv stvarnom firmom iz svoje tabele:
 
 > Koristi job-status MCP da proveriš prijave za firmu „NAZIV IZ TABELE”. Najpre
 > pogledaj zaglavlja kandidata, pročitaj relevantne poruke, razdvoji pokušaje
-> prijave i predloži statuse, faze i datume uz izvore. Pripremi predlog za moj pregled.
+> prijave i ažuriraj statuse, faze i datume uz izvore. Pretpostavke jasno zabeleži.
 
-Očekivani tok je: `list_jobs` → `search_job` → čitanje odabranih kandidata →
-razvrstavanje prijava → `propose_excel_changes`. Poslednji naziv je zadržan radi
-kompatibilnosti i važi i za Sheets. Ne očekuj da svaki oglas ima pronađenu prepisku.
+Očekivani tok je: `list_jobs` → `search_jobs` → čitanje odabranih kandidata →
+razvrstavanje prijava → `propose_excel_changes` → `apply_changes` →
+`complete_job_analysis`. `propose_excel_changes` važi za oba backenda. Prosledi dobijeni
+`run_id` narednim alatima da bi koristili isti katalog i kontekst grupe.
+Ne očekuj da svaki oglas ima pronađenu prepisku.
 
-Osveži lokalni pregled, proveri izvore i predlog, pa ga potvrdi ako je tačan.
-**Tek potvrda primenjuje promene tabele.** Ako se tabela promenila od predloga,
-server može odbiti upis i zatražiti nov predlog. Ne menjaj iste redove u Sheets-u
-tokom kratkog upisa. Zaustavi lokalni pregled sa `Ctrl+C` kada završiš.
+`apply_changes` grupiše do 50 oglasa i 1 MiB zahteva po atomskom upisu. Konfliktni
+oglasi se preskaču, a nezavisne izmene nastavljaju. Ne menjaj iste redove u
+Sheets-u tokom upisa: lokalni lock ne zaključava Google interfejs.
+Zaustavi opcioni lokalni pregled sa `Ctrl+C` kada završiš.
+
+Čitanje nije završena analiza. `complete_job_analysis` čuva odluku, pa naredni
+tok vraća samo neobrađene poruke i nezavršene slučajeve. Gmail upiti i dalje
+proveravaju istoriju, ali već poznata zaglavlja i tela koriste lokalni keš.
+Status može ostati isti, ali poznati datum prijave, datum faze, novi izvori i
+napomene ipak moraju biti upisani. Za relevantne poruke završetak zahteva
+`facts_json` sa podacima koji odgovaraju sačuvanim redovima. Nepoznat datum ostaje
+prazan uz obrazloženje u napomeni. Nerelevantne poruke označavaju se posebno,
+uz razlog. Predlog sam po sebi ne završava posao: prvo se primenjuje i proverava.
+Za obnovu iz prethodno sačuvanih podataka koristi `search_jobs(mode="cached")`
+i `read_candidate_messages(cache_only=true)`; oba rade bez Gmail poziva.
+Stare oznake „završeno” bez provere upisa ne skrivaju poruke u novom toku.
+`mode="reconcile"` omogućava ponovnu analizu. Pravilo „odbijeno nakon 30 dana”
+ne primenjuje se bez izričitog zahteva u konkretnom ažuriranju.
 [Argumenti i rezultati svih alata](docs/tools.md).
 
 ## Šta radiš sledeći put?
 
 Ne kloniraš repo ponovo i ne praviš novi OAuth klijent. Codex koristi sačuvanu
 registraciju, a server sačuvane tokene dok važe. Za razgovor o prijavama otvori
-Codex u odgovarajućem projektu i zadaj zahtev; za potvrđivanje upisa pokreni
-`review`. Ako Google opozove ili istekne odobrenje, ponovi odgovarajući `auth`
+Codex u odgovarajućem projektu i zadaj zahtev. `review` je opcioni pregled.
+Ako Google opozove ili istekne odobrenje, ponovi odgovarajući `auth`
 postupak sa putanjom OAuth JSON-a. `$env:` vrednosti nisu trajno podešavanje i
 mogu nedostajati u novom terminalu; validnim tokenima JSON nije potreban pri
 svakom pozivu alata.
