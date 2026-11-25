@@ -1,8 +1,21 @@
 import hashlib
 import re
 import uuid
+from contextlib import contextmanager
+from contextvars import ContextVar
 from openpyxl import load_workbook
 from . import config, store
+
+CATALOG = ContextVar('catalog_snapshot', default=None)
+
+
+@contextmanager
+def catalog_scope(entries):
+    token = CATALOG.set(entries)
+    try:
+        yield
+    finally:
+        CATALOG.reset(token)
 
 def fingerprint():
     if config.BACKEND == 'sheets':
@@ -34,6 +47,8 @@ def norm(value):
     return re.sub(r'\s+', ' ', value.strip()).casefold()
 
 def refresh():
+    if CATALOG.get() is not None:
+        return CATALOG.get(), []
     entries = rows()
     keys = [(norm(r['company']), norm(r['title']), norm(r['url'])) for r in entries]
     if len(keys) != len(set(keys)):

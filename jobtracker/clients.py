@@ -1,0 +1,26 @@
+"""Reuse authenticated API clients within an operation, never across accounts."""
+from contextlib import contextmanager
+from contextvars import ContextVar
+
+CURRENT = ContextVar('api_clients', default=None)
+
+
+@contextmanager
+def session():
+    if CURRENT.get() is not None:
+        yield
+        return
+    token = CURRENT.set({})
+    try:
+        yield
+    finally:
+        CURRENT.reset(token)
+
+
+def get(name, factory):
+    cache = CURRENT.get()
+    if cache is None:
+        return factory()
+    if name not in cache:
+        cache[name] = factory()
+    return cache[name]

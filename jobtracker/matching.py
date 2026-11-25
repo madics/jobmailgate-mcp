@@ -89,7 +89,7 @@ class TextExtractor(HTMLParser):
         if not self.skip_depth:
             self.parts.append(data)
 
-def body_text(message, job=None):
+def _body_variant(message, job=None):
     """Human-readable body for review/matching; raw originals remain untouched."""
     bodies = message.get('bodies', [])
     plain = [b.get('text', '') for b in bodies if b.get('mimeType') == 'text/plain' and b.get('text', '').strip()]
@@ -128,6 +128,21 @@ def body_text(message, job=None):
         if line or (cleaned and cleaned[-1]):
             cleaned.append(line)
     return '\n'.join(cleaned).strip()
+
+
+def body_text(message, job=None):
+    """Keep unique plain AND HTML content, including HTML-only decisions."""
+    seen, lines = set(), []
+    for body in message.get('bodies', []):
+        if body.get('mimeType') not in ('text/plain', 'text/html'):
+            continue
+        text = _body_variant({'bodies': [body]}, job)
+        for line in text.splitlines():
+            key = ' '.join(line.split()).casefold()
+            if key and key not in seen:
+                seen.add(key)
+                lines.append(line)
+    return '\n'.join(lines).strip()
 
 def message_text(message, job=None):
     headers = '\n'.join(h.get('value', '') for h in message.get('headers', [])

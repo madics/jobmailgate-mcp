@@ -23,6 +23,41 @@ class HeaderSearch(unittest.TestCase):
         self.assertNotIn('body', str(result).lower())
         self.assertEqual(result['headers'], [{'name':'Subject','value':'Update'}])
 
+    def test_geographic_qualifier_does_not_hide_pwc_headers(self):
+        job=dict(self.job, company='PwC Serbia', title='AI Architect')
+        planned=header_search.queries(job)
+        self.assertIn('subject:"PwC"',planned)
+        self.assertIn('from:"PwC"',planned)
+        self.assertIn('to:"PwC"',planned)
+        self.assertIn('subject:"PwC Serbia"',planned)
+        verdict,signals=header_search.classify(job,{'headers':[
+            {'name':'From','value':'PwC Recruitment <careers@pwc.com>'},
+            {'name':'Subject','value':'Your AI Architect application at PwC'}]},[job])
+        self.assertEqual(verdict,'matched')
+        self.assertEqual(signals['company_alias'],'PwC')
+
+    def test_multiword_brand_is_not_reduced_to_first_word(self):
+        for name in ('Field Materials','Brainbase Labs','The Agency Fund','Code Compass'):
+            self.assertEqual(header_search.company_names({'company':name}),[name])
+            first=name.split()[0]
+            self.assertNotIn(f'from:"{first}"',header_search.queries(dict(self.job,company=name)))
+
+    def test_legal_and_location_qualifiers_are_removed_without_generic_scope(self):
+        self.assertEqual(header_search.company_names({'company':'Acme GmbH Serbia'}),['Acme GmbH Serbia','Acme GmbH','Acme'])
+        self.assertEqual(header_search.company_names({'company':'Yettel.Srbija'}),['Yettel.Srbija','Yettel'])
+        self.assertEqual(header_search.company_names({'company':'Software Serbia'}),['Software Serbia'])
+        self.assertEqual(header_search.company_names({'company':'ProCredit Bank a.d. Belgrade'}),
+                         ['ProCredit Bank a.d. Belgrade','ProCredit Bank a.d','ProCredit Bank'])
+        self.assertEqual(header_search.company_names({'company':'Acme d.o.o. Serbia'}),
+                         ['Acme d.o.o. Serbia','Acme d.o.o','Acme'])
+
+    def test_alias_queries_remain_escaped_and_date_bounded(self):
+        job=dict(self.job,company='Acme\" OR from:private Serbia')
+        planned=header_search.queries(job,'2026-01-01')
+        self.assertTrue(all(q.endswith(' after:2026/01/01') for q in planned))
+        self.assertFalse(any('from:private' in q for q in planned))
+        self.assertNotIn('from:"private" after:2026/01/01',planned)
+
     def test_corporate_sender_and_subject_are_used(self):
         msg = {'id':'m1','thread_id':'t1','headers':[{'name':'From','value':'Recruiter <jobs@argo34.com>'},
               {'name':'Subject','value':'Full Stack AI Engineer'}]}

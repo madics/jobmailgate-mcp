@@ -5,6 +5,13 @@ from pathlib import Path
 from . import config, store, workbook, matching
 
 def service(interactive=False):
+    from . import clients
+    if interactive:
+        return _service(interactive=True)
+    return clients.get('gmail', _service)
+
+
+def _service(interactive=False):
     from google.oauth2.credentials import Credentials
     from google.auth.transport.requests import Request
     from google.auth.exceptions import RefreshError
@@ -102,8 +109,8 @@ def approved(job_id, since=None, new_only=False):
     api = service().users().messages()
     result = []
     for row in rows:
-        msg = message_data(api.get(userId='me', id=row['message_id'], format='full').execute(),
-                           lambda mid, aid: api.attachments().get(userId='me', messageId=mid, id=aid).execute()['data'])
+        from . import mail_cache
+        msg = mail_cache.body(api, row['message_id'], message_data)
         msg['case_id'] = row['case_id']
         msg['clean_body'] = matching.body_text(msg, job)
         if since and msg.get('internal_date') and int(msg['internal_date']) < int(since):

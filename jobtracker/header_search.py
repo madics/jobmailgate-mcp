@@ -2,14 +2,45 @@
 import re
 from datetime import date, datetime, timezone
 from email.utils import getaddresses
-from . import matching
+from . import matching, mail_cache, metrics
 
 HEADERS = ['From', 'To', 'Cc', 'Subject', 'Date', 'Message-ID', 'In-Reply-To', 'References']
+
+# Only terminal geographic/legal qualifiers are removable. A two-word brand
+# such as Field Materials or Brainbase Labs must not become an arbitrary word.
+COMPANY_QUALIFIERS = (
+    'United Kingdom', 'United States', 'Serbia', 'Srbija', 'Romania', 'Italia',
+    'Italy', 'Germany', 'Deutschland', 'Belgrade', 'Beograd', 'UK', 'USA',
+    'GmbH', 'Srl', 'S.r.l.', 'LLC', 'Ltd', 'Limited', 'Inc', 'a.d.', 'd.o.o.',
+)
+GENERIC_COMPANIES = {'the', 'ai', 'bank', 'software', 'engineering', 'technology',
+                     'technologies', 'digital', 'group', 'solutions', 'global'}
 
 
 def _phrase(value):
     # Gmail query syntax cannot be supplied by the agent or by workbook text.
     return re.sub(r'\s+', ' ', re.sub(r'[^\w\s.\-]', ' ', value or '', flags=re.UNICODE)).strip()
+
+
+def company_names(job):
+    """Derive bounded name variants from the catalog, never caller-supplied queries."""
+    original = _phrase(job.get('company', ''))
+    result = [original] if original else []
+    current = original
+    while current:
+        shortened = current
+        for suffix in sorted(COMPANY_QUALIFIERS, key=len, reverse=True):
+            match = re.search(r'[\s.]+(?:' + re.escape(suffix.rstrip('.')) + r')\.?$', current, re.I)
+            if match:
+                shortened = current[:match.start()].strip(' .-')
+                break
+        if shortened == current:
+            break
+        if len(shortened) < 3 or shortened.casefold() in GENERIC_COMPANIES or not any(c.isalpha() for c in shortened):
+            break
+        result.append(shortened)
+        current = shortened
+    return list(dict.fromkeys(result))
 
 
 def queries(job, start_date=''):
@@ -22,12 +53,13 @@ def queries(job, start_date=''):
         date.fromisoformat(start_date)
     suffix = (' after:' + start_date.replace('-', '/') if start_date else '')
     result = []
-    if len(role) >= 3:
-        result.append(f'subject:"{role}" from:"{company}"{suffix}')
-    result += [f'subject:"{company}"{suffix}', f'from:"{company}"{suffix}', f'to:"{company}"{suffix}']
-    compact = re.sub(r'[^a-z0-9]', '', company.casefold())
-    if len(compact) >= 4 and compact != company.casefold():
-        result += [f'from:"{compact}"{suffix}', f'to:"{compact}"{suffix}']
+    for name in company_names(job):
+        if len(role) >= 3:
+            result.append(f'subject:"{role}" from:"{name}"{suffix}')
+        result += [f'subject:"{name}"{suffix}', f'from:"{name}"{suffix}', f'to:"{name}"{suffix}']
+        compact = re.sub(r'[^a-z0-9]', '', name.casefold())
+        if len(compact) >= 4 and compact != name.casefold():
+            result += [f'from:"{compact}"{suffix}', f'to:"{compact}"{suffix}']
     result += [f'subject:"{identifier}"{suffix}' for identifier in matching.job_identifiers(job.get('url', ''))]
     return list(dict.fromkeys(result))
 
@@ -48,13 +80,15 @@ def classify(job, message, other_jobs=(), approved_threads=()):
         fields.setdefault(header.get('name', '').casefold(), []).append(header.get('value', ''))
     subject = ' '.join(fields.get('subject', []))
     correspondents = ' '.join(sum((fields.get(k, []) for k in ('from', 'to', 'cc')), []))
-    company = matching.contains_phrase(subject + ' ' + correspondents, job.get('company', ''))
+    names = company_names(job)
+    matched_name = next((name for name in names if matching.contains_phrase(subject + ' ' + correspondents, name)), '')
+    company = bool(matched_name)
     # Allow a company like "Argo 34" to match the domain argo34.com.
-    compact = re.sub(r'[^a-z0-9]', '', job.get('company', '').casefold())
     addresses = getaddresses([correspondents])
     domains = [address.rsplit('@', 1)[-1].casefold() for _, address in addresses if '@' in address]
-    corporate_domain = len(compact) >= 4 and any(
+    corporate_domain = any(len(compact) >= 3 and any(
         compact == re.sub(r'[^a-z0-9]', '', domain.split('.')[0]) for domain in domains)
+        for compact in (re.sub(r'[^a-z0-9]', '', name.casefold()) for name in names))
     company = company or corporate_domain
     role = matching.contains_phrase(subject, job.get('title', ''))
     ids = matching.job_identifiers(job.get('url', ''))
@@ -74,6 +108,8 @@ def classify(job, message, other_jobs=(), approved_threads=()):
     signals = {'company': company, 'role': role, 'ad_identifier': identifier,
                'approved_thread': thread, 'other_role': other_role,
                'same_title_other_ads': same_title_ad, 'promotional_subject': promotional}
+    if matched_name and matched_name != names[0]:
+        signals['company_alias'] = matched_name
     if promotional:
         verdict = 'ambiguous' if company and re.search(r'\b(?:application|applied|interview|prijav[aeiou])\b', subject, re.I) else 'excluded'
     elif thread or identifier or (company and role):
@@ -85,12 +121,15 @@ def classify(job, message, other_jobs=(), approved_threads=()):
     return verdict, signals
 
 
-def discover(users_api, job, other_jobs=(), approved_threads=(), start_date=''):
+def discover(users_api, job, other_jobs=(), approved_threads=(), start_date='', query_cache=None, thread_cache=None, cache_metadata=False):
     """Find candidates using metadata only; callers decide how/when to expose them."""
     planned = queries(job, start_date)
     known = set()
+    local_metadata = {}
     candidates = []
     low_confidence = 0
+    query_cache = {} if query_cache is None else query_cache
+    thread_cache = {} if thread_cache is None else thread_cache
 
     def consider(raw, source):
         nonlocal low_confidence
@@ -113,23 +152,60 @@ def discover(users_api, job, other_jobs=(), approved_threads=(), start_date=''):
         candidates.append({'metadata': item, 'classification': verdict, 'signals': signals, 'source': source})
 
     for query in planned:
+        if query in query_cache:
+            metrics.add('query_cache_hits')
+            for raw in query_cache[query]:
+                consider(raw, 'header_query')
+            continue
+        query_results = []
         page = None
         while True:
-            result = users_api.messages().list(userId='me', q=query, includeSpamTrash=False,
-                                               pageToken=page, maxResults=100).execute()
+            with metrics.measure('gmail_query'):
+                metrics.add('gmail_query_requests')
+                result = metrics.response_size(users_api.messages().list(userId='me', q=query + ' -in:drafts', includeSpamTrash=False,
+                                                   pageToken=page, maxResults=100).execute())
             for msg in result.get('messages', []):
-                if msg['id'] in known:
-                    continue
-                raw = users_api.messages().get(userId='me', id=msg['id'], format='metadata',
-                                                metadataHeaders=HEADERS).execute()
+                raw = local_metadata.get(msg['id'])
+                if raw is None and cache_metadata:
+                    raw = mail_cache.get(msg['id'], 'metadata')
+                if raw is None:
+                    with metrics.measure('gmail_metadata'):
+                        metrics.add('gmail_metadata_requests')
+                        raw = metrics.response_size(users_api.messages().get(userId='me', id=msg['id'], format='metadata',
+                                                        metadataHeaders=HEADERS).execute())
+                    raw = {k: v for k, v in raw.items() if k in ('id', 'threadId', 'internalDate', 'labelIds', 'payload')}
+                    raw['payload'] = {'headers': metadata(raw)['headers']}
+                    if cache_metadata:
+                        mail_cache.put(msg['id'], 'metadata', raw)
+                local_metadata[msg['id']] = raw
+                # Current query membership, rather than cached labels, establishes visibility.
+                raw = dict(raw, labelIds=[x for x in raw.get('labelIds', []) if x not in ('DRAFT', 'SPAM', 'TRASH')])
+                query_results.append(raw)
                 consider(raw, 'header_query')
             page = result.get('nextPageToken')
             if not page:
                 break
+        query_cache[query] = query_results
     for thread_id in approved_threads:
-        thread = users_api.threads().get(userId='me', id=thread_id, format='metadata',
-                                          metadataHeaders=HEADERS).execute()
+        if thread_id in thread_cache:
+            thread = thread_cache[thread_id]
+        else:
+            with metrics.measure('gmail_metadata'):
+                metrics.add('gmail_thread_requests')
+                thread = metrics.response_size(users_api.threads().get(userId='me', id=thread_id, format='minimal').execute())
+            thread_cache[thread_id] = thread
         for msg in thread.get('messages', []):
-            consider(msg, 'approved_thread')
+            if any(label in msg.get('labelIds', []) for label in ('DRAFT', 'SPAM', 'TRASH')):
+                continue
+            raw = mail_cache.get(msg['id'], 'metadata') if cache_metadata else None
+            if raw is None:
+                with metrics.measure('gmail_metadata'):
+                    metrics.add('gmail_metadata_requests')
+                    raw = metrics.response_size(users_api.messages().get(userId='me', id=msg['id'], format='metadata', metadataHeaders=HEADERS).execute())
+                raw = {k:v for k,v in raw.items() if k in ('id','threadId','internalDate','labelIds','payload')}
+                raw['payload'] = {'headers': metadata(raw)['headers']}
+                if cache_metadata:
+                    mail_cache.put(msg['id'], 'metadata', raw)
+            consider(dict(raw, labelIds=msg.get('labelIds', raw.get('labelIds', []))), 'approved_thread')
     candidates.sort(key=lambda item: int(item['metadata'].get('internal_date') or 0))
     return {'candidates': candidates, 'low_confidence_count': low_confidence, 'queries': planned}

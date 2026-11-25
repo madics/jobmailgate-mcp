@@ -9,7 +9,7 @@ import tiktoken
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent
 
-from . import store
+from . import store, metrics, clients
 
 
 def serialized(value):
@@ -30,6 +30,9 @@ class TracedFastMCP(FastMCP):
     async def call_tool(self, name, arguments):
         trace_id = uuid.uuid4().hex
         context_token = store.TRACE_ID.set(trace_id)
+        measurement_values = {}
+        metrics_token = metrics.CURRENT.set(measurement_values)
+        clients_token = clients.CURRENT.set({})
         started = time.perf_counter()
         try:
             store.audit('mcp_tool_started', tool=name, job_id=arguments.get('job_id'))
@@ -60,6 +63,7 @@ class TracedFastMCP(FastMCP):
                 'tool': name,
                 'status': 'error' if error_type else 'success',
                 'duration_ms': round((time.perf_counter() - started) * 1000, 2),
+                'metrics': measurement_values,
                 'token_usage': {
                     'input_tokens': input_tokens,
                     'output_tokens': output_tokens,
@@ -80,4 +84,6 @@ class TracedFastMCP(FastMCP):
                 isError=error_type is not None,
             )
         finally:
+            clients.CURRENT.reset(clients_token)
+            metrics.CURRENT.reset(metrics_token)
             store.TRACE_ID.reset(context_token)
