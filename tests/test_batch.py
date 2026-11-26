@@ -185,6 +185,31 @@ class BatchWrites(SheetsFixture, unittest.TestCase):
         self.assertEqual(len(workbook.application_history(self.job["id"])), 3)
         self.assertEqual(len(self.api.batches), count + 1)
 
+    def test_database_failure_after_send_is_uncertain_and_recovers(self):
+        pid = batch.create(self.job["id"], self.payload)
+        with patch.object(sheet_writer, "finish_batch", side_effect=OSError("private db detail")):
+            result = batch.apply_changes([pid])
+        self.assertEqual(result["results"][0]["state"], "uncertain")
+        self.assertNotIn("private db detail", str(result))
+        self.assertEqual(len(self.api.batches), 1)
+        with store.connection() as con:
+            self.assertEqual(
+                con.execute("SELECT outcome FROM write_batches").fetchone()[0], "sending"
+            )
+        recovered = batch.apply_changes([pid])
+        self.assertEqual(recovered["results"][0]["state"], "applied")
+        self.assertEqual(len(self.api.batches), 1)
+
+    def test_unexpected_verification_error_is_sanitized(self):
+        pid = batch.create(self.job["id"], self.payload)
+        with patch.object(
+            sheet_writer, "verify_presentation", side_effect=RuntimeError("private detail")
+        ):
+            result = batch.apply_changes([pid])
+        self.assertEqual(result["results"][0]["state"], "uncertain")
+        self.assertNotIn("private detail", str(result))
+        self.assertEqual(len(self.api.batches), 1)
+
     def test_timeout_after_commit_recovers_without_second_write(self):
         pid = batch.create(self.job["id"], self.payload)
         self.api.failure = "after"

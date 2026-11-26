@@ -2,6 +2,7 @@
 
 import copy
 import json
+import logging
 import uuid
 from typing import Any
 
@@ -171,6 +172,14 @@ def recover(client: Any) -> Any:
             )
 
 
+class ChunkSendFailure(Exception):
+    """A request may have reached Sheets; callers must never treat it as unattempted."""
+
+    def __init__(self, state: str = "uncertain") -> None:
+        super().__init__("Write outcome needs reconciliation. Inspect the trace log.")
+        self.state = state
+
+
 def commit_chunk(client: Any, before: Any, ids: Any, plan: Any) -> Any:
     bid = uuid.uuid4().hex
     backup = config.STATE / "sheets-backups" / ("batch-" + bid + ".json")
@@ -204,41 +213,46 @@ def commit_chunk(client: Any, before: Any, ids: Any, plan: Any) -> Any:
         backup=str(backup),
         ranges=[{k: v for k, v in w.items() if k != "values"} for w in plan["writes"]],
     )
-    failed = False
+    # From this point, even a local journal failure cannot establish that no
+    # request was sent. Preserve that fact independently of database availability.
     try:
-        with metrics.measure("sheets_write"):
-            metrics.add("sheets_write_requests")
-            sheets.execute(
-                client.spreadsheets().batchUpdate(
-                    spreadsheetId=config.SPREADSHEET_ID,
-                    body={"requests": plan["requests"], "includeSpreadsheetInResponse": False},
+        failed = False
+        try:
+            with metrics.measure("sheets_write"):
+                metrics.add("sheets_write_requests")
+                sheets.execute(
+                    client.spreadsheets().batchUpdate(
+                        spreadsheetId=config.SPREADSHEET_ID,
+                        body={"requests": plan["requests"], "includeSpreadsheetInResponse": False},
+                    )
                 )
-            )
-    except Exception:
-        failed = True
-        finish_batch(bid, ids, "uncertain")
-    try:
-        with metrics.measure("write_verification"):
-            after = sheets.working_data(client)
-        if not sheets.matches_plan(after, plan):
+        except Exception:
+            failed = True
             finish_batch(bid, ids, "uncertain")
-            raise UncertainWriteError(
-                "Batch write is not confirmed; no automatic replay. Batch: " + bid
-            )
-    except Exception:
-        finish_batch(bid, ids, "uncertain")
+        try:
+            with metrics.measure("write_verification"):
+                after = sheets.working_data(client)
+            if not sheets.matches_plan(after, plan):
+                finish_batch(bid, ids, "uncertain")
+                raise UncertainWriteError(
+                    "Batch write is not confirmed; no automatic replay. Batch: " + bid
+                )
+        except Exception:
+            finish_batch(bid, ids, "uncertain")
+            raise
+        try:
+            preserved = verify_presentation(client, before, plan)
+        except Exception:
+            finish_batch(bid, ids, "uncertain")
+            raise
+        finish_batch(bid, ids, "applied" if preserved else "applied_format_changed")
+        if not preserved:
+            raise ChunkSendFailure("applied_format_changed")
+        return after, failed
+    except ChunkSendFailure:
         raise
-    try:
-        preserved = verify_presentation(client, before, plan)
-    except Exception:
-        finish_batch(bid, ids, "uncertain")
-        raise
-    finish_batch(bid, ids, "applied" if preserved else "applied_format_changed")
-    if not preserved:
-        raise ValueError(
-            "Values saved, but target presentation changed. No replay; inspect batch " + bid
-        )
-    return after, failed
+    except Exception as exc:
+        raise ChunkSendFailure() from exc
 
 
 def apply_sheets(ids: Any) -> list[dict[str, Any]]:
@@ -285,8 +299,6 @@ def apply_sheets(ids: Any) -> list[dict[str, Any]]:
                 ).fetchone()
             unexpected = not isinstance(exc, (ValueError, OSError))
             if unexpected:
-                import logging
-
                 logging.getLogger(__name__).exception(
                     "Legacy write failed; trace_id=%s", store.TRACE_ID.get()
                 )
@@ -366,26 +378,21 @@ def apply_sheets(ids: Any) -> list[dict[str, Any]]:
                     {"proposal_id": pid, "state": "applied", "recovered_after_error": recovered}
                     for pid in selected
                 )
-            except Exception as exc:
-                with store.connection() as con:
-                    states = {
-                        r["id"]: r["state"] for r in con.execute("SELECT id,state FROM proposals")
-                    }
+            except ChunkSendFailure as exc:
+                logging.getLogger(__name__).exception(
+                    "Batch write or verification failed; trace_id=%s", store.TRACE_ID.get()
+                )
                 results.extend(
                     {
                         "proposal_id": pid,
-                        "state": "applied_format_changed"
-                        if states.get(pid) == "applied"
-                        else "uncertain",
-                        "error": str(exc),
+                        "state": exc.state,
+                        "error": "Write outcome needs reconciliation. Inspect the trace log.",
                     }
                     for pid in selected
                 )
                 results.extend({"proposal_id": r["id"], "state": "not_attempted"} for r in pending)
                 break
         except Exception:
-            import logging
-
             logging.getLogger(__name__).exception(
                 "Batch preparation failed; trace_id=%s", store.TRACE_ID.get()
             )
