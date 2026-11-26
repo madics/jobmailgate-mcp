@@ -4,7 +4,13 @@ from typing import Any, cast
 
 from jobtracker import config
 from jobtracker.domain.ports import Baseline, TableBackend
-from jobtracker.domain.records import CatalogRow, HistoryRow, ProposalInput, WriteOutcome
+from jobtracker.domain.records import (
+    ActiveCatalogRow,
+    CatalogRow,
+    HistoryRow,
+    ProposalInput,
+    WriteOutcome,
+)
 
 Document = dict[str, Any]
 
@@ -25,14 +31,14 @@ class SheetsBackend:
 
         return sheets.digest(sheets.snapshot())
 
-    def prepare(self, job: CatalogRow, proposal: ProposalInput, run_id: str = "") -> Baseline:
+    def prepare(self, job: ActiveCatalogRow, proposal: ProposalInput, run_id: str = "") -> Baseline:
         from jobtracker import runs, sheets
 
         from . import sheets_writer
 
         client = sheets.service()
         data = runs.document(run_id, client) if run_id else sheets.working_data(client)
-        job = cast(CatalogRow, sheets_writer.locate(data, job))
+        job = cast(ActiveCatalogRow, sheets_writer.locate(data, job))
         baseline = self.relevant(job, proposal, data)
         if not run_id:
             sheets.target_presentation(data, [(job, proposal)], client)
@@ -45,7 +51,7 @@ class SheetsBackend:
         return sheets_writer.locate(document, job)
 
     def relevant(
-        self, job: CatalogRow, proposal: ProposalInput, document: Baseline | None = None
+        self, job: ActiveCatalogRow, proposal: ProposalInput, document: Baseline | None = None
     ) -> Baseline:
         from jobtracker import sheets
 
@@ -73,7 +79,7 @@ class SheetsBackend:
 
 
 class ExcelBackend:
-    def prepare(self, job: CatalogRow, proposal: ProposalInput, run_id: str = "") -> Baseline:
+    def prepare(self, job: ActiveCatalogRow, proposal: ProposalInput, run_id: str = "") -> Baseline:
         return self.relevant(job, proposal)
 
     def read_catalog(self) -> list[CatalogRow]:
@@ -92,7 +98,7 @@ class ExcelBackend:
         return excel_table.fingerprint()
 
     def relevant(
-        self, job: CatalogRow, proposal: ProposalInput, document: Baseline | None = None
+        self, job: ActiveCatalogRow, proposal: ProposalInput, document: Baseline | None = None
     ) -> Baseline:
         from . import excel_writer
 

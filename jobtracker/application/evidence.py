@@ -1,30 +1,51 @@
 """Structured evidence receipts: unchanged status does not mean unchanged facts."""
 
 import json
+from collections.abc import Mapping
 from datetime import date
-from typing import Any
+from typing import cast
 
 from jobtracker import config, proposals, store
+from jobtracker.domain.records import AnalysisFactsInput, CaseInput, HistoryRow, ProposalInput
 
 VERSION = 1
 
 
-def validate(job_id: str, message_ids: list[str], facts_json: Any, history: Any) -> Any:
+def validate(
+    job_id: str, message_ids: list[str], facts_json: str, history: list[HistoryRow]
+) -> AnalysisFactsInput:
     if not isinstance(facts_json, str) or len(facts_json.encode("utf-8")) > 1024 * 1024:
         raise ValueError("facts_json must be a JSON object smaller than 1 MiB.")
     try:
-        facts = json.loads(facts_json)
+        parsed: object = json.loads(facts_json)
     except (ValueError, TypeError) as exc:
         raise ValueError(
             "Provide facts_json with cases and/or irrelevant message decisions."
         ) from exc
-    if not isinstance(facts, dict) or set(facts) - {"cases", "irrelevant"}:
+    if not isinstance(parsed, dict) or set(parsed) - {"cases", "irrelevant"}:
         raise ValueError("facts_json supports cases and irrelevant only.")
-    cases, ignored = facts.get("cases", []), facts.get("irrelevant", [])
+    raw: dict[str, object] = parsed
+    cases, ignored = raw.get("cases", []), raw.get("irrelevant", [])
     if not isinstance(cases, list) or not isinstance(ignored, list):
         raise ValueError("cases and irrelevant must be arrays.")
-    proposals.validate(job_id, {"cases": cases})
-    covered, excluded = set(), set()
+    if any(not isinstance(item, dict) for item in cases):
+        raise ValueError("Each application fact must be an object.")
+    for item in cases:
+        stages = item.get("stages", [])
+        if not isinstance(stages, list) or any(not isinstance(stage, dict) for stage in stages):
+            raise ValueError("Application stages must be an array of objects.")
+    # Proposal validation checks case IDs, text, dates, source ownership and stage numbers.
+    # The remaining evidence-specific fields are checked below before the result is returned.
+    proposal = cast(ProposalInput, {"cases": cases})
+    proposals.validate(job_id, proposal)
+    typed_cases = cast(list[CaseInput], cases)
+    for item in typed_cases:
+        for dated in (item, *item.get("stages", [])):
+            reason = dated.get("date_unknown_reason")
+            if reason is not None and not isinstance(reason, str):
+                raise ValueError("date_unknown_reason must be text or null.")
+    covered: set[str] = set()
+    excluded: set[str] = set()
     assigned, read = store.SQLiteRepository(config.STATE).get_evidence_sources(job_id)
     for decision in ignored:
         if (
@@ -43,14 +64,19 @@ def validate(job_id: str, message_ids: list[str], facts_json: Any, history: Any)
             )
         excluded.add(mid)
 
-    def sources(item: Any) -> Any:
+    def sources(item: Mapping[str, object]) -> set[str]:
         values = item.get("sources", [])
-        if not values or not set(values) <= read:
+        if (
+            not isinstance(values, list)
+            or not values
+            or any(not isinstance(value, str) for value in values)
+            or not set(values) <= read
+        ):
             raise ValueError("Application facts require previously read, assigned sources.")
         covered.update(set(values) & set(message_ids))
         return set(values)
 
-    def day(item: Any, field: Any) -> Any:
+    def day(item: Mapping[str, object], field: str) -> str:
         if field not in item:
             raise ValueError(
                 f"Explicit {field} is required; use empty text plus date_unknown_reason when unknown."
@@ -62,12 +88,12 @@ def validate(job_id: str, message_ids: list[str], facts_json: Any, history: Any)
             date.fromisoformat(value)
         elif (
             not isinstance(item.get("date_unknown_reason"), str)
-            or not item["date_unknown_reason"].strip()
+            or not str(item["date_unknown_reason"]).strip()
         ):
             raise ValueError("An unknown date requires date_unknown_reason; never invent a date.")
         return value
 
-    def record(cid: str, sheet: Any) -> Any:
+    def record(cid: str, sheet: str) -> dict[str, object]:
         matches = [
             r["values"]
             for r in history
@@ -79,16 +105,19 @@ def validate(job_id: str, message_ids: list[str], facts_json: Any, history: Any)
             )
         return matches[0]
 
-    def check_sources(expected: Any, saved: Any) -> Any:
-        actual = {s.strip() for s in (saved.get("Izvori") or "").split(",") if s.strip()}
+    def check_sources(expected: set[str], saved: dict[str, object]) -> None:
+        source_text = saved.get("Izvori") or ""
+        if not isinstance(source_text, str):
+            raise ValueError("Saved evidence sources must be text.")
+        actual = {s.strip() for s in source_text.split(",") if s.strip()}
         if not expected <= actual:
             raise ValueError("Known evidence sources have not been saved to the table.")
 
-    def stored_text(value: Any) -> Any:
+    def stored_text(value: object) -> object:
         # XLSX writes escape formula-like strings; compare their saved literal form.
         return (proposals.safe(value) if config.BACKEND == "xlsx" else value) or ""
 
-    for item in cases:
+    for item in typed_cases:
         expected = sources(item)
         applied = day(item, "applied_date")
         saved = record(item["id"], "Prijave")
@@ -97,12 +126,12 @@ def validate(job_id: str, message_ids: list[str], facts_json: Any, history: Any)
                 "Known application date is not saved; propose and apply metadata even when status is unchanged."
             )
         for key, column in (("status", "Status"), ("note", "Napomena")):
-            if key in item and str(saved.get(column) or "") != stored_text(item[key]):
+            if key in item and str(saved.get(column) or "") != stored_text(item.get(key)):
                 raise ValueError(
                     f"Application {key} differs from the saved table; persist facts first."
                 )
         check_sources(expected, saved)
-        if not applied and item["date_unknown_reason"] not in (saved.get("Napomena") or ""):
+        if not applied and str(item["date_unknown_reason"]) not in str(saved.get("Napomena") or ""):
             raise ValueError("Save the unknown-date reason in the application note.")
         for stage in item.get("stages", []):
             expected = sources(stage)
@@ -113,12 +142,12 @@ def validate(job_id: str, message_ids: list[str], facts_json: Any, history: Any)
                     "Known stage date is not saved; persist the stage before completing analysis."
                 )
             for key, column in (("description", "Opis"), ("note", "Napomena")):
-                if key in stage and str(saved.get(column) or "") != stored_text(stage[key]):
+                if key in stage and str(saved.get(column) or "") != stored_text(stage.get(key)):
                     raise ValueError(
                         f"Stage {key} differs from the saved table; persist facts first."
                     )
             check_sources(expected, saved)
-            if not assigned_day and stage["date_unknown_reason"] not in (
+            if not assigned_day and str(stage["date_unknown_reason"]) not in str(
                 saved.get("Napomena") or ""
             ):
                 raise ValueError("Save the unknown-date reason in the stage note.")
@@ -126,4 +155,4 @@ def validate(job_id: str, message_ids: list[str], facts_json: Any, history: Any)
         raise ValueError(
             "Every selected message must be covered by saved application facts or an explicit irrelevant decision."
         )
-    return facts
+    return cast(AnalysisFactsInput, raw)

@@ -18,7 +18,13 @@ from jobtracker import (
     workbook,
 )
 from jobtracker.adapters.discovery_repository import DiscoveryRepository
-from jobtracker.domain.records import CompletionResult, DiscoveryResult, HistoryRow, RunJobResult
+from jobtracker.domain.records import (
+    AnalysisFactsInput,
+    CompletionResult,
+    DiscoveryResult,
+    HistoryRow,
+    RunJobResult,
+)
 
 repository = DiscoveryRepository()
 
@@ -51,7 +57,7 @@ def scope(run_id: str = "", job_id: str = "") -> Iterator[None]:
         raise ValueError("Unknown run or job outside run scope.")
     if row["source_id"] != source_identity() or row["account"] != mail_cache.account_key():
         raise ValueError("Run belongs to another document or Gmail authorization. Start a new run.")
-    with clients.session(), workbook.catalog_scope(json.loads(row["catalog"])):
+    with clients.session(), workbook.catalog_scope(row["catalog"]):
         yield
 
 
@@ -235,7 +241,7 @@ def complete(
             raise ValueError(
                 "Apply the proposal successfully before completing with proposal_created."
             )
-        facts = {}
+        facts: AnalysisFactsInput = {}
         if message_ids and outcome != "needs_attention":
             try:
                 parsed = json.loads(facts_json)
@@ -254,7 +260,7 @@ def complete(
             mail_cache.account_key(),
             outcome,
             note,
-            facts,
+            dict(facts),
             analysis.VERSION,
             ids,
         )

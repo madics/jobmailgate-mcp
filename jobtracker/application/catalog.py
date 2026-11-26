@@ -1,18 +1,18 @@
 import re
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Iterator
+from typing import Iterator
 
 from jobtracker import store
 from jobtracker.adapters import catalog_repository
 from jobtracker.domain.errors import ResourceNotFoundError
-from jobtracker.domain.records import HistoryRow
+from jobtracker.domain.records import ActiveCatalogRow, CatalogRow, HistoryRow, InactiveCatalogRow
 
-CATALOG: ContextVar[list[dict[str, Any]] | None] = ContextVar("catalog_snapshot", default=None)
+CATALOG: ContextVar[list[ActiveCatalogRow] | None] = ContextVar("catalog_snapshot", default=None)
 
 
 @contextmanager
-def catalog_scope(entries: list[dict[str, Any]]) -> Iterator[None]:
+def catalog_scope(entries: list[ActiveCatalogRow]) -> Iterator[None]:
     token = CATALOG.set(entries)
     try:
         yield
@@ -26,7 +26,7 @@ def fingerprint() -> str:
     return backend().fingerprint()
 
 
-def rows() -> Any:
+def rows() -> list[CatalogRow]:
     from jobtracker.adapters.backends import backend
 
     return backend().read_catalog()
@@ -36,7 +36,7 @@ def norm(value: str) -> str:
     return re.sub(r"\s+", " ", value.strip()).casefold()
 
 
-def refresh() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+def refresh() -> tuple[list[ActiveCatalogRow], list[InactiveCatalogRow]]:
     snapshot = CATALOG.get()
     if snapshot is not None:
         return snapshot, []
@@ -44,11 +44,10 @@ def refresh() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     keys = [(norm(r["company"]), norm(r["title"]), norm(r["url"])) for r in entries]
     if len(keys) != len(set(keys)):
         raise ValueError("Duplicate company/title/link rows require manual resolution.")
-    inactive = catalog_repository.refresh(entries, norm)
-    return entries, inactive
+    return catalog_repository.refresh(entries, norm)
 
 
-def job(job_id: str) -> dict[str, Any]:
+def job(job_id: str) -> ActiveCatalogRow:
     entries, _ = refresh()
     found = [r for r in entries if r["id"] == job_id]
     if len(found) != 1:

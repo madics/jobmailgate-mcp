@@ -17,7 +17,8 @@ def status(job_id: str, run_id: str = "") -> dict[str, Any]:
 
 
 def context(selected_id: Any = None, show_excluded: bool = False) -> Any:
-    all_jobs, inactive = workbook.refresh()
+    catalog, inactive = workbook.refresh()
+    all_jobs: list[dict[str, Any]] = [dict(job) for job in catalog]
     with review_repository.review_snapshot() as snapshot:
         visible_ids = snapshot.visible_job_ids()
         choices = [j for j in all_jobs if j["id"] in visible_ids]

@@ -4,7 +4,7 @@ from datetime import date
 from typing import Any
 
 from jobtracker import config, store, workbook
-from jobtracker.domain.records import ProposalInput
+from jobtracker.domain.records import ActiveCatalogRow, ProposalInput
 
 CASE_HEADERS = [
     "ID prijave",
@@ -28,7 +28,7 @@ STAGE_HEADERS = [
 ]
 
 
-def validate(job_id: str, payload: ProposalInput) -> dict[str, Any]:
+def validate(job_id: str, payload: ProposalInput) -> ActiveCatalogRow:
     job = workbook.job(job_id)
     if not isinstance(payload, dict) or not isinstance(payload.get("cases"), list):
         raise ValueError("Proposal must contain a cases array.")

@@ -13,6 +13,13 @@ uv build --no-build-isolation
 
 Keep domain code independent of providers, application workflows independent of transport, SQL in the SQLite adapter's named statements, and external document representations inside adapters. Root-level compatibility facades are not new implementation locations. Google API objects and legacy JSON documents require dynamic adapter-boundary types; keep new public contracts explicit.
 
+Catalog rows read from a table use `CatalogRow`; after SQLite assigns an identity,
+application workflows use `ActiveCatalogRow`, while missing jobs are
+`InactiveCatalogRow` records. Analysis validation accepts `HistoryRow` entries and
+returns `AnalysisFactsInput`. Keep these contracts through callers instead of replacing
+them with dynamic dictionaries. `tests/typecheck_contracts.py` is included in the
+standard mypy run and checks representative call sites.
+
 Add regression tests for observable failures. Use shared helpers rather than importing another test class's setup. Test each backend and both API versions when changing shared behavior. Preserve synthetic API-call budgets; wall-clock baseline measurements are diagnostic and not cross-machine performance assertions.
 
 Never make live account calls from offline tests. Live verification is explicitly invoked, creates its own copy and must confirm the source is unchanged. Never test writes against the active document.

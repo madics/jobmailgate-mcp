@@ -1,20 +1,27 @@
 """SQLite operations for discovery runs and analysis checkpoints."""
 
 import json
-from typing import Any
+from typing import Any, cast
 
 from jobtracker import store
 from jobtracker.adapters import sql
+from jobtracker.domain.records import ActiveCatalogRow, RunScope
 
 
 class DiscoveryRepository:
-    def scope(self, run_id: str, job_id: str) -> dict[str, Any] | None:
+    def scope(self, run_id: str, job_id: str) -> RunScope | None:
         with store.connection() as con:
             row = con.execute(sql.DISCOVERY_SCOPE_SELECT, (run_id,)).fetchone()
             member = (
                 not job_id or con.execute(sql.DISCOVERY_SCOPE_SELECT_2, (run_id, job_id)).fetchone()
             )
-            return dict(row) if row and member else None
+            if not row or not member:
+                return None
+            return {
+                "source_id": row["source_id"],
+                "account": row["account"],
+                "catalog": cast(list[ActiveCatalogRow], json.loads(row["catalog"])),
+            }
 
     def document(self, run_id: str) -> dict[str, Any] | None:
         with store.connection() as con:
@@ -34,7 +41,7 @@ class DiscoveryRepository:
     def start_run(
         self,
         run_id: str,
-        entries: list[dict[str, Any]],
+        entries: list[ActiveCatalogRow],
         mode: str,
         source_id: str,
         account: str,

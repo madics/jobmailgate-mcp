@@ -51,6 +51,20 @@ class PersistedAnalysis(AgentFixture, unittest.TestCase):
             runs.search_jobs([jid], mode="cached")["results"][0]["analysis_candidates"], 1
         )
 
+    def test_malformed_facts_do_not_create_receipts(self):
+        jid, run, facts = self.prepare()
+        facts["cases"][0]["date_unknown_reason"] = 42
+        with self.assertRaisesRegex(ValueError, "date_unknown_reason must be text"):
+            runs.complete(run, jid, ["m1"], "no_change", facts_json=json.dumps(facts))
+        with store.connection() as con:
+            count = con.execute("SELECT count(*) FROM analysis_receipts").fetchone()[0]
+        self.assertEqual(count, 0)
+
+    def test_non_object_application_facts_are_rejected(self):
+        jid, run, _ = self.prepare()
+        with self.assertRaisesRegex(ValueError, "must be an object"):
+            runs.complete(run, jid, ["m1"], "no_change", facts_json='{"cases":[42]}')
+
     def test_stage_date_must_be_saved_even_when_status_stays_the_same(self):
         jid, run, facts = self.prepare()
         batch.apply_changes([batch.create(jid, facts, run)])

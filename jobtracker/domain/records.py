@@ -10,8 +10,8 @@ def managed_name(name: str) -> bool:
 class StageInput(TypedDict):
     number: int
     assigned_date: NotRequired[str | None]
-    description: NotRequired[str]
-    note: NotRequired[str]
+    description: NotRequired[str | None]
+    note: NotRequired[str | None]
     sources: NotRequired[list[str]]
     date_unknown_reason: NotRequired[str | None]
 
@@ -20,7 +20,7 @@ class CaseInput(TypedDict):
     id: str
     applied_date: NotRequired[str | None]
     status: NotRequired[str | None]
-    note: NotRequired[str]
+    note: NotRequired[str | None]
     sources: NotRequired[list[str]]
     stages: NotRequired[list[StageInput]]
     date_unknown_reason: NotRequired[str | None]
@@ -32,6 +32,16 @@ class ProposalInput(TypedDict):
     decision: NotRequired[dict[str, object] | None]
 
 
+class IrrelevantInput(TypedDict):
+    message_id: str
+    reason: str
+
+
+class AnalysisFactsInput(TypedDict, total=False):
+    cases: list[CaseInput]
+    irrelevant: list[IrrelevantInput]
+
+
 class CatalogRow(TypedDict):
     company: str
     title: str
@@ -39,6 +49,30 @@ class CatalogRow(TypedDict):
     status: str
     row: int
     id: NotRequired[str]
+
+
+class ActiveCatalogRow(TypedDict):
+    id: str
+    company: str
+    title: str
+    url: str
+    status: str
+    row: int
+
+
+class InactiveCatalogRow(TypedDict):
+    id: str
+    company: str
+    title: str
+    url: str
+    row_number: int
+    active: int
+
+
+class RunScope(TypedDict):
+    source_id: str
+    account: str
+    catalog: list[ActiveCatalogRow]
 
 
 class HistoryRow(TypedDict):

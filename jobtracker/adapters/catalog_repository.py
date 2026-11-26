@@ -1,13 +1,16 @@
 """Atomic catalog persistence and identity reconciliation."""
 
 import uuid
-from typing import Any, Callable
+from typing import Callable, cast
 
 from jobtracker import store
 from jobtracker.adapters import sql
+from jobtracker.domain.records import ActiveCatalogRow, CatalogRow, InactiveCatalogRow
 
 
-def refresh(entries: list[dict[str, Any]], normalize: Callable[[str], str]) -> list[dict[str, Any]]:
+def refresh(
+    entries: list[CatalogRow], normalize: Callable[[str], str]
+) -> tuple[list[ActiveCatalogRow], list[InactiveCatalogRow]]:
     with store.connection(write=True) as con:
         old = con.execute(sql.CATALOG_REFRESH_SELECT).fetchall()
         by_key = {
@@ -22,10 +25,13 @@ def refresh(entries: list[dict[str, Any]], normalize: Callable[[str], str]) -> l
                 sql.CATALOG_REFRESH_INSERT,
                 (entry["id"], entry["company"], entry["title"], entry["url"], entry["row"]),
             )
-        return [dict(row) for row in con.execute(sql.CATALOG_REFRESH_SELECT_2)]
+        inactive = [
+            cast(InactiveCatalogRow, dict(row)) for row in con.execute(sql.CATALOG_REFRESH_SELECT_2)
+        ]
+        return cast(list[ActiveCatalogRow], entries), inactive
 
 
-def reconcile(old_id: str, new_id: str, target: dict[str, Any]) -> None:
+def reconcile(old_id: str, new_id: str, target: ActiveCatalogRow) -> None:
     with store.connection(write=True) as con:
         if not con.execute(sql.CATALOG_RECONCILE_SELECT, (old_id,)).fetchone():
             raise ValueError("The previous job must be inactive.")

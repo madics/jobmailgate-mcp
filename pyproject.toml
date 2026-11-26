@@ -63,4 +63,4 @@ skip_empty = true
 python_version = "3.13"
 strict = true
 ignore_missing_imports = true
-files = ["jobtracker"]
+files = ["jobtracker", "tests/typecheck_contracts.py"]

@@ -1,17 +1,17 @@
 """Proposal preparation and backend-independent write orchestration."""
 
 import uuid
-from typing import Any, cast
+from typing import Any
 
 from jobtracker import config, mail_cache, metrics, proposals, runs, store
 from jobtracker.adapters.backends import backend
-from jobtracker.domain.records import CatalogRow, ProposalInput, WriteBatchResult
+from jobtracker.domain.records import ProposalInput, WriteBatchResult
 
 
 def create(job_id: str, payload: ProposalInput, run_id: str = "") -> str:
     with runs.scope(run_id, job_id):
         job = proposals.validate(job_id, payload)
-        baseline = backend().prepare(cast(CatalogRow, job), payload, run_id)
+        baseline = backend().prepare(job, payload, run_id)
         pid = uuid.uuid4().hex
         store.SQLiteRepository(config.STATE).save_proposal(
             pid, job_id, payload, run_id, baseline, mail_cache.account_key()
