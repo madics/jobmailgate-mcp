@@ -17,7 +17,9 @@ from jobtracker import (
     store,
     workbook,
 )
-from jobtracker.adapters import sql
+from jobtracker.adapters.discovery_repository import DiscoveryRepository
+
+repository = DiscoveryRepository()
 
 T = TypeVar("T")
 
@@ -42,14 +44,8 @@ def scope(run_id: str = "", job_id: str = "") -> Iterator[Any]:
         with clients.session():
             yield
         return
-    with store.connection() as con:
-        row = con.execute(sql.DISCOVERY_SCOPE_SELECT, (run_id,)).fetchone()
-        member = (
-            con.execute(sql.DISCOVERY_SCOPE_SELECT_2, (run_id, job_id)).fetchone()
-            if job_id
-            else True
-        )
-    if not row or not member:
+    row = repository.scope(run_id, job_id)
+    if not row:
         raise ValueError("Unknown run or job outside run scope.")
     if row["source_id"] != source_identity() or row["account"] != mail_cache.account_key():
         raise ValueError("Run belongs to another document or Gmail authorization. Start a new run.")
@@ -65,17 +61,13 @@ def call(run_id: str, job_id: str, function: Callable[..., T], *args: Any, **kwa
 def document(run_id: str, client: Any = None) -> dict[str, Any]:
     from jobtracker import sheets
 
-    with store.connection() as con:
-        row = con.execute(sql.DISCOVERY_DOCUMENT_SELECT, (run_id,)).fetchone()
+    row = repository.document(run_id)
     if row:
         if row["document_id"] != config.SPREADSHEET_ID:
             raise ValueError("Run belongs to another document.")
         return dict(json.loads(row["snapshot"]))
     data = sheets.working_data(client)
-    with store.connection(write=True) as con:
-        con.execute(
-            sql.DISCOVERY_DOCUMENT_INSERT, (run_id, config.SPREADSHEET_ID, json.dumps(data))
-        )
+    repository.save_document(run_id, config.SPREADSHEET_ID, data)
     return data
 
 
@@ -98,15 +90,14 @@ def history(run_id: str, job_id: str) -> list[dict[str, Any]]:
 
 
 def status(run_id: str) -> dict[str, Any]:
-    with scope(run_id), store.connection() as con:
-        row = con.execute(sql.DISCOVERY_STATUS_SELECT, (run_id,)).fetchone()
+    with scope(run_id):
+        row, jobs = repository.status(run_id)
         saved = (
             json.loads(row["summary"])
             if row["summary"]
             else {"run_id": run_id, "mode": row["mode"], "results": []}
         )
         by_id = {r["job_id"]: r for r in saved["results"]}
-        jobs = con.execute(sql.DISCOVERY_STATUS_SELECT_2, (run_id,)).fetchall()
         saved["results"] = [
             {
                 **by_id.get(
@@ -135,19 +126,9 @@ def search_jobs(job_ids: list[str], mode: str = "updates") -> dict[str, Any]:
         by_id = {j["id"]: j for j in entries}
         if any(jid not in by_id for jid in job_ids):
             raise ValueError("All jobs must belong to the current catalog.")
-        with store.connection(write=True) as con:
-            con.execute(
-                sql.DISCOVERY_SEARCH_JOBS_INSERT,
-                (
-                    run_id,
-                    json.dumps(entries),
-                    mode,
-                    store.now(),
-                    source_identity(),
-                    mail_cache.account_key(),
-                ),
-            )
-            con.executemany(sql.DISCOVERY_SEARCH_JOBS_INSERT_2, [(run_id, jid) for jid in job_ids])
+        repository.start_run(
+            run_id, entries, mode, source_identity(), mail_cache.account_key(), job_ids
+        )
         session = (
             None
             if mode == "cached"
@@ -158,37 +139,13 @@ def search_jobs(job_ids: list[str], mode: str = "updates") -> dict[str, Any]:
                 try:
                     if mode == "cached":
                         # Previously scoped candidates only; never create a Gmail client.
-                        with store.connection() as con:
-                            count = con.execute(
-                                sql.DISCOVERY_SEARCH_JOBS_SELECT, (mail_cache.account_key(), jid)
-                            ).fetchone()[0]
+                        count = repository.cached_count(mail_cache.account_key(), jid)
                         found = {"total": count}
                     else:
                         found = agent_flow.search(jid, limit=100, _session=session)
-                    with store.connection(write=True) as con:
-                        rows = con.execute(
-                            sql.DISCOVERY_SEARCH_JOBS_SELECT_2,
-                            (
-                                jid,
-                                mode,
-                                mail_cache.account_key(),
-                                mode,
-                                mail_cache.account_key(),
-                                analysis.VERSION,
-                            ),
-                        ).fetchall()
-                        ids = [r["message_id"] for r in rows]
-                        if mode == "reconcile":
-                            con.executemany(
-                                sql.DISCOVERY_SEARCH_JOBS_DELETE,
-                                [(jid, mid, mail_cache.account_key()) for mid in ids],
-                            )
-                        con.execute(
-                            sql.DISCOVERY_SEARCH_JOBS_UPDATE, (json.dumps(ids), run_id, jid)
-                        )
-                        pending = [
-                            r["id"] for r in con.execute(sql.DISCOVERY_SEARCH_JOBS_SELECT_3, (jid,))
-                        ]
+                    ids, pending = repository.save_candidates(
+                        run_id, jid, mode, mail_cache.account_key(), analysis.VERSION
+                    )
                     results.append(
                         {
                             "job_id": jid,
@@ -208,15 +165,12 @@ def search_jobs(job_ids: list[str], mode: str = "updates") -> dict[str, Any]:
                             "Discovery failed; trace_id=%s job_id=%s", store.TRACE_ID.get(), jid
                         )
                         message = "Internal error. Inspect the trace log."
-                    with store.connection(write=True) as con:
-                        con.execute(sql.DISCOVERY_SEARCH_JOBS_UPDATE_2, (message, run_id, jid))
+                    repository.save_error(run_id, jid, message)
                     results.append({"job_id": jid, "state": "error", "error": message})
-        with store.connection() as con:
-            unique = con.execute(sql.DISCOVERY_SEARCH_JOBS_SELECT_4, (run_id,)).fetchone()["n"]
+        unique = repository.unique_count(run_id)
         measurements["unique_messages"] = unique
     result = {"run_id": run_id, "mode": mode, "results": results, "metrics": measurements}
-    with store.connection(write=True) as con:
-        con.execute(sql.DISCOVERY_SEARCH_JOBS_UPDATE_3, (json.dumps(result), run_id))
+    repository.save_summary(run_id, result)
     store.audit("run_discovery_completed", **result)
     return result
 
@@ -226,9 +180,7 @@ def list_headers(
 ) -> dict[str, Any]:
     agent_flow._page(offset, limit)
     with scope(run_id, job_id):
-        with store.connection() as con:
-            row = con.execute(sql.DISCOVERY_LIST_HEADERS_SELECT, (run_id, job_id)).fetchone()
-        selected = set(json.loads(row["candidate_ids"]))
+        selected = repository.candidate_ids(run_id, job_id)
         # Existing paginator remains authoritative for manual rejections and delivery state.
         all_headers: list[dict[str, Any]] = []
         page = 0
@@ -267,19 +219,9 @@ def complete(
     ):
         raise ValueError("message_ids must be unique message IDs.")
     with scope(run_id, job_id):
-        with store.connection(write=True) as con:
-            row = con.execute(sql.DISCOVERY_COMPLETE_SELECT, (run_id, job_id)).fetchone()
-            ids = set(json.loads(row["candidate_ids"]))
-            if row["state"] == "error" or not set(message_ids) <= ids:
-                raise ValueError("Analysis must refer to successfully discovered run candidates.")
-            applied = con.execute(sql.DISCOVERY_COMPLETE_SELECT_2, (run_id, job_id)).fetchone()
-            # An interrupted or rejected new analysis must not inherit an old receipt.
-            con.executemany(
-                sql.DISCOVERY_COMPLETE_DELETE,
-                [(job_id, mid, mail_cache.account_key()) for mid in message_ids],
-            )
-            if message_ids:
-                con.execute(sql.DISCOVERY_COMPLETE_UPDATE, (run_id, job_id))
+        ids, applied = repository.begin_analysis(
+            run_id, job_id, message_ids, mail_cache.account_key()
+        )
         if outcome == "proposal_created" and not applied:
             raise ValueError(
                 "Apply the proposal successfully before completing with proposal_created."
@@ -296,35 +238,17 @@ def complete(
                 history(run_id, job_id) if isinstance(parsed, dict) and parsed.get("cases") else []
             )
             facts = analysis.validate(job_id, message_ids, facts_json, saved)
-        with store.connection(write=True) as con:
-            for mid in message_ids:
-                con.execute(
-                    sql.DISCOVERY_COMPLETE_INSERT,
-                    (job_id, mid, outcome, note, run_id, store.now(), mail_cache.account_key()),
-                )
-                if outcome != "needs_attention":
-                    con.execute(
-                        sql.DISCOVERY_COMPLETE_INSERT_2,
-                        (
-                            job_id,
-                            mid,
-                            mail_cache.account_key(),
-                            analysis.VERSION,
-                            json.dumps(facts, ensure_ascii=False),
-                            store.now(),
-                        ),
-                    )
-            done = {
-                r["message_id"]
-                for r in con.execute(
-                    sql.DISCOVERY_COMPLETE_SELECT_3,
-                    (job_id, mail_cache.account_key(), analysis.VERSION),
-                )
-            }
-            state = "completed" if ids <= done else "pending"
-            if outcome == "needs_attention":
-                state = "needs_attention"
-            con.execute(sql.DISCOVERY_COMPLETE_UPDATE_2, (state, run_id, job_id))
+        state, done = repository.finish_analysis(
+            run_id,
+            job_id,
+            message_ids,
+            mail_cache.account_key(),
+            outcome,
+            note,
+            facts,
+            analysis.VERSION,
+            ids,
+        )
     store.audit(
         "analysis_completed",
         run_id=run_id,
