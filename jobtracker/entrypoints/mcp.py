@@ -122,16 +122,18 @@ def assign_candidate_messages(
     run_id: str = "",
 ) -> dict[str, Any]:
     """Group previously read candidate emails under a workbook job and application. Supply label for a new case or case_id for an existing case. source_job_id allows moving an email discovered for another workbook job. Set reassign=true to correct an agent assignment; existing human decisions are preserved."""
-    return runs.call(
-        run_id,
-        job_id,
-        agent_flow.assign,
-        job_id,
-        message_ids,
-        case_id,
-        label,
-        source_job_id,
-        reassign,
+    return dict(
+        runs.call(
+            run_id,
+            job_id,
+            agent_flow.assign,
+            job_id,
+            message_ids,
+            case_id,
+            label,
+            source_job_id,
+            reassign,
+        )
     )
 
 
@@ -139,12 +141,12 @@ def assign_candidate_messages(
 def search_all_jobs(run_id: str = "") -> dict[str, Any]:
     """Search all workbook jobs; individual errors do not masquerade as no updates."""
     if run_id:
-        return runs.status(run_id)
+        return dict(runs.status(run_id))
     entries, _ = workbook.refresh()
     if not entries:
         return {"results": []}
     with workbook.catalog_scope(entries):
-        return runs.search_jobs([j["id"] for j in entries])
+        return dict(runs.search_jobs([j["id"] for j in entries]))
 
 
 @mcp.tool()
@@ -204,7 +206,7 @@ def propose_excel_changes(job_id: str, proposal_json: str, run_id: str = "") -> 
 @mcp.tool()
 def search_jobs(job_ids: list[str], mode: str = "updates") -> dict[str, Any]:
     """Search 1–500 catalog jobs. updates selects unfinished analysis; reconcile selects all. cached resumes account-scoped previously discovered candidates WITHOUT Gmail calls. Returns run_id/counts, never bodies. Pass run_id to later tools."""
-    return runs.search_jobs(job_ids, mode)
+    return dict(runs.search_jobs(job_ids, mode))
 
 
 @mcp.tool()
@@ -217,13 +219,13 @@ def complete_job_analysis(
     facts_json: str = "",
 ) -> dict[str, Any]:
     """Finish only after facts are saved. Nonempty IDs require facts_json={cases:[{id,applied_date,sources,stages:[{number,assigned_date,sources}]}],irrelevant:[{message_id,reason}]}. Dates must match saved rows, even with unchanged status. Unknown dates require date_unknown_reason in saved notes. proposal_created requires a successfully applied proposal. needs_attention remains unfinished. Header-only irrelevant decisions need no body read."""
-    return runs.complete(run_id, job_id, message_ids, outcome, note, facts_json)
+    return dict(runs.complete(run_id, job_id, message_ids, outcome, note, facts_json))
 
 
 @mcp.tool()
 def apply_changes(proposal_ids: list[str]) -> dict[str, Any]:
     """Apply 1–500 validated proposals WITHOUT additional human approval. One proposal per job; conflicts are skipped. Writes are journaled, idempotent, and chunked (50 jobs / 1 MiB). Uncertain writes stop later chunks."""
-    result = batch.apply_changes(proposal_ids)
+    result: dict[str, Any] = dict(batch.apply_changes(proposal_ids))
     for item in result["results"]:
         item.pop("error_code", None)
     return result
@@ -305,13 +307,15 @@ def create_server(api_version: str = "v2") -> Any:
         facts: AnalysisFacts | None = None,
     ) -> dict[str, Any]:
         """Complete analysis only after dates, phases and evidence are saved."""
-        return runs.complete(
-            run_id,
-            job_id,
-            message_ids,
-            outcome,
-            note,
-            facts.model_dump_json(exclude_unset=True) if facts else "",
+        return dict(
+            runs.complete(
+                run_id,
+                job_id,
+                message_ids,
+                outcome,
+                note,
+                facts.model_dump_json(exclude_unset=True) if facts else "",
+            )
         )
 
     @typed_tool(server, "search_jobs", RunSummary)
@@ -342,7 +346,7 @@ def create_server(api_version: str = "v2") -> Any:
     @typed_tool(server, "apply_changes", Applied)
     def apply_group(proposal_ids: list[str]) -> dict[str, Any]:
         """Apply prepared changes with complete, ordered per-proposal outcomes."""
-        result = batch.apply_changes(proposal_ids)
+        result: dict[str, Any] = dict(batch.apply_changes(proposal_ids))
         for index, item in enumerate(result["results"]):
             typed = WriteResult.model_validate(item)
             value = typed.model_dump(mode="json", exclude_none=True)

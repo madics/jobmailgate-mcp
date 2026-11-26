@@ -4,7 +4,7 @@ import json
 import logging
 import uuid
 from contextlib import contextmanager
-from typing import Any, Callable, Iterator, TypeVar
+from typing import Any, Callable, Iterator, ParamSpec, TypeVar, cast
 
 from jobtracker import (
     agent_flow,
@@ -18,17 +18,19 @@ from jobtracker import (
     workbook,
 )
 from jobtracker.adapters.discovery_repository import DiscoveryRepository
+from jobtracker.domain.records import CompletionResult, DiscoveryResult, HistoryRow, RunJobResult
 
 repository = DiscoveryRepository()
 
 T = TypeVar("T")
+P = ParamSpec("P")
 
 
 def source_identity() -> str:
     return config.workspace_id(config.BACKEND, config.WORKBOOK, config.SPREADSHEET_ID)
 
 
-def identifiers(values: Any, label: Any) -> None:
+def identifiers(values: object, label: str) -> None:
     if (
         not isinstance(values, list)
         or not 1 <= len(values) <= 500
@@ -39,7 +41,7 @@ def identifiers(values: Any, label: Any) -> None:
 
 
 @contextmanager
-def scope(run_id: str = "", job_id: str = "") -> Iterator[Any]:
+def scope(run_id: str = "", job_id: str = "") -> Iterator[None]:
     if not run_id:
         with clients.session():
             yield
@@ -53,7 +55,9 @@ def scope(run_id: str = "", job_id: str = "") -> Iterator[Any]:
         yield
 
 
-def call(run_id: str, job_id: str, function: Callable[..., T], *args: Any, **kwargs: Any) -> T:
+def call(
+    run_id: str, job_id: str, function: Callable[P, T], *args: P.args, **kwargs: P.kwargs
+) -> T:
     with scope(run_id, job_id):
         return function(*args, **kwargs)
 
@@ -71,13 +75,13 @@ def document(run_id: str, client: Any = None) -> dict[str, Any]:
     return data
 
 
-def history(run_id: str, job_id: str) -> list[dict[str, Any]]:
+def history(run_id: str, job_id: str) -> list[HistoryRow]:
     if not run_id or config.BACKEND != "sheets":
         return call(run_id, job_id, workbook.application_history, job_id)
     from jobtracker import sheets
 
     with scope(run_id, job_id):
-        result: list[dict[str, Any]] = []
+        result: list[HistoryRow] = []
         for sheet in document(run_id)["sheets"]:
             if sheets.managed_name(sheet["properties"]["title"]):
                 rows = sheets.sheet_rows(sheet, 8)
@@ -89,7 +93,7 @@ def history(run_id: str, job_id: str) -> list[dict[str, Any]]:
         return result
 
 
-def status(run_id: str) -> dict[str, Any]:
+def status(run_id: str) -> DiscoveryResult:
     with scope(run_id):
         row, jobs = repository.status(run_id)
         saved = (
@@ -112,15 +116,15 @@ def status(run_id: str) -> dict[str, Any]:
             }
             for j in jobs
         ]
-        return saved
+        return cast(DiscoveryResult, saved)
 
 
-def search_jobs(job_ids: list[str], mode: str = "updates") -> dict[str, Any]:
+def search_jobs(job_ids: list[str], mode: str = "updates") -> DiscoveryResult:
     identifiers(job_ids, "job_ids")
     if mode not in ("updates", "reconcile", "cached"):
         raise ValueError("mode must be updates, reconcile or cached.")
     run_id = uuid.uuid4().hex
-    results = []
+    results: list[RunJobResult] = []
     with metrics.collect() as measurements:
         entries, _ = workbook.refresh()
         by_id = {j["id"]: j for j in entries}
@@ -169,8 +173,13 @@ def search_jobs(job_ids: list[str], mode: str = "updates") -> dict[str, Any]:
                     results.append({"job_id": jid, "state": "error", "error": message})
         unique = repository.unique_count(run_id)
         measurements["unique_messages"] = unique
-    result = {"run_id": run_id, "mode": mode, "results": results, "metrics": measurements}
-    repository.save_summary(run_id, result)
+    result: DiscoveryResult = {
+        "run_id": run_id,
+        "mode": mode,
+        "results": results,
+        "metrics": measurements,
+    }
+    repository.save_summary(run_id, dict(result))
     store.audit("run_discovery_completed", **result)
     return result
 
@@ -204,10 +213,10 @@ def complete(
     run_id: str,
     job_id: str,
     message_ids: list[str],
-    outcome: Any,
+    outcome: str,
     note: str = "",
     facts_json: str = "",
-) -> dict[str, Any]:
+) -> CompletionResult:
     if outcome not in ("no_change", "proposal_created", "needs_attention"):
         raise ValueError("Invalid analysis outcome.")
     if not isinstance(note, str) or len(note) > 4000:

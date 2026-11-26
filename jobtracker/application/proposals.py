@@ -35,15 +35,15 @@ def validate(job_id: str, payload: ProposalInput) -> dict[str, Any]:
     cases, approved = store.SQLiteRepository(config.STATE).get_assignment_sources(job_id)
     seen = set()
 
-    def text(value: Any, limit: int = 2000) -> Any:
+    def text(value: object, limit: int = 2000) -> None:
         if value is not None and (not isinstance(value, str) or len(value) > limit):
             raise ValueError("Invalid text field")
 
-    def day(value: Any) -> Any:
+    def day(value: str | None) -> None:
         if value:
             date.fromisoformat(value)
 
-    def sources(case: Any, values: Any) -> Any:
+    def sources(case: str, values: list[str]) -> None:
         if not isinstance(values, list) or any((case, x) not in approved for x in values):
             raise ValueError(
                 "Each source must be an agent-assigned or manually approved message for that application."
@@ -52,7 +52,7 @@ def validate(job_id: str, payload: ProposalInput) -> dict[str, Any]:
     text(payload.get("job_status"))
     for item in payload["cases"]:
         cid = item.get("id")
-        if cid not in cases or cid in seen:
+        if not isinstance(cid, str) or cid not in cases or cid in seen:
             raise ValueError("Unknown or duplicate application id.")
         seen.add(cid)
         for field in ("status", "note"):

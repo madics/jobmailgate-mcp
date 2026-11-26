@@ -1,33 +1,38 @@
 """Select a backend without exposing Google request representations to Excel."""
 
+from typing import Any, cast
+
 from jobtracker import config
-from jobtracker.domain.ports import Document, TableBackend
+from jobtracker.domain.ports import Baseline, TableBackend
+from jobtracker.domain.records import CatalogRow, HistoryRow, ProposalInput, WriteOutcome
+
+Document = dict[str, Any]
 
 
 class SheetsBackend:
-    def read_catalog(self) -> list[Document]:
+    def read_catalog(self) -> list[CatalogRow]:
         from jobtracker import sheets
 
-        return sheets.rows()
+        return cast(list[CatalogRow], sheets.rows())
 
-    def read_history(self, job_id: str) -> list[Document]:
+    def read_history(self, job_id: str) -> list[HistoryRow]:
         from jobtracker import sheets
 
-        return sheets.application_history(job_id)
+        return cast(list[HistoryRow], sheets.application_history(job_id))
 
     def fingerprint(self) -> str:
         from jobtracker import sheets
 
         return sheets.digest(sheets.snapshot())
 
-    def prepare(self, job: Document, proposal: Document, run_id: str = "") -> Document:
+    def prepare(self, job: CatalogRow, proposal: ProposalInput, run_id: str = "") -> Baseline:
         from jobtracker import runs, sheets
 
         from . import sheets_writer
 
         client = sheets.service()
         data = runs.document(run_id, client) if run_id else sheets.working_data(client)
-        job = sheets_writer.locate(data, job)
+        job = cast(CatalogRow, sheets_writer.locate(data, job))
         baseline = self.relevant(job, proposal, data)
         if not run_id:
             sheets.target_presentation(data, [(job, proposal)], client)
@@ -40,8 +45,8 @@ class SheetsBackend:
         return sheets_writer.locate(document, job)
 
     def relevant(
-        self, job: Document, proposal: Document, document: Document | None = None
-    ) -> Document:
+        self, job: CatalogRow, proposal: ProposalInput, document: Baseline | None = None
+    ) -> Baseline:
         from jobtracker import sheets
 
         from . import sheets_writer
@@ -50,13 +55,13 @@ class SheetsBackend:
             document if document is not None else sheets.working_data(), job, proposal
         )
 
-    def apply(self, proposal_ids: list[str]) -> list[Document]:
+    def apply(self, proposal_ids: list[str]) -> list[WriteOutcome]:
         from jobtracker import sheets
 
         from . import sheets_writer
 
         with sheets.write_lock():
-            return sheets_writer.apply_sheets(proposal_ids)
+            return cast(list[WriteOutcome], sheets_writer.apply_sheets(proposal_ids))
 
     def recover(self) -> None:
         from jobtracker import sheets
@@ -68,18 +73,18 @@ class SheetsBackend:
 
 
 class ExcelBackend:
-    def prepare(self, job: Document, proposal: Document, run_id: str = "") -> Document:
+    def prepare(self, job: CatalogRow, proposal: ProposalInput, run_id: str = "") -> Baseline:
         return self.relevant(job, proposal)
 
-    def read_catalog(self) -> list[Document]:
+    def read_catalog(self) -> list[CatalogRow]:
         from . import excel_table
 
-        return excel_table.rows()
+        return cast(list[CatalogRow], excel_table.rows())
 
-    def read_history(self, job_id: str) -> list[Document]:
+    def read_history(self, job_id: str) -> list[HistoryRow]:
         from . import excel_table
 
-        return excel_table.application_history(job_id)
+        return cast(list[HistoryRow], excel_table.application_history(job_id))
 
     def fingerprint(self) -> str:
         from . import excel_table
@@ -87,16 +92,16 @@ class ExcelBackend:
         return excel_table.fingerprint()
 
     def relevant(
-        self, job: Document, proposal: Document, document: Document | None = None
-    ) -> Document:
+        self, job: CatalogRow, proposal: ProposalInput, document: Baseline | None = None
+    ) -> Baseline:
         from . import excel_writer
 
         return excel_writer.excel_relevant(job, proposal)
 
-    def apply(self, proposal_ids: list[str]) -> list[Document]:
+    def apply(self, proposal_ids: list[str]) -> list[WriteOutcome]:
         from . import excel_writer
 
-        return excel_writer.apply_excel(proposal_ids)
+        return cast(list[WriteOutcome], excel_writer.apply_excel(proposal_ids))
 
     def recover(self) -> None:
         from filelock import FileLock
