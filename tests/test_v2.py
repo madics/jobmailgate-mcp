@@ -88,6 +88,31 @@ class Contracts(SheetsFixture, unittest.TestCase):
 
         asyncio.run(exercise())
 
+    def test_v2_sanitizes_post_write_verification_failure(self):
+        async def exercise():
+            server = create_server("v2")
+            prepared = await server.call_tool(
+                "propose_changes",
+                {"job_id": self.job["id"], "proposal": {"job_status": "4 Odbili me"}},
+            )
+            with (
+                self.assertLogs("jobtracker.adapters.sheets_writer", level="ERROR") as logs,
+                patch(
+                    "jobtracker.adapters.sheets_writer.verify_presentation",
+                    side_effect=RuntimeError("private verification detail"),
+                ),
+            ):
+                result = await server.call_tool(
+                    "apply_changes", {"proposal_ids": [prepared.structuredContent["proposal_id"]]}
+                )
+            self.assertFalse(result.isError, result.structuredContent)
+            self.assertEqual(result.structuredContent["results"][0]["state"], "uncertain")
+            self.assertNotIn("private verification detail", str(result.structuredContent))
+            self.assertIn("private verification detail", "\n".join(logs.output))
+            self.assertEqual(len(self.api.batches), 1)
+
+        asyncio.run(exercise())
+
     def test_dates_and_duplicates_are_validated(self):
         with self.assertRaises(ValidationError):
             Proposal(cases=[{"id": "a", "applied_date": "not a date"}])
