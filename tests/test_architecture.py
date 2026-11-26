@@ -54,6 +54,17 @@ class Architecture(unittest.TestCase):
                         node.value.startswith(("SELECT ", "INSERT ", "DELETE ", "UPDATE ")), path
                     )
 
+    def test_application_services_do_not_open_connections_or_import_sql(self):
+        root = Path(__file__).resolve().parents[1] / "jobtracker" / "application"
+        for path in root.glob("*.py"):
+            tree = ast.parse(path.read_text(encoding="utf-8"))
+            for node in ast.walk(tree):
+                if isinstance(node, ast.ImportFrom) and node.module == "jobtracker.adapters":
+                    self.assertNotIn("sql", {alias.name for alias in node.names}, path)
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
+                    if isinstance(node.func.value, ast.Name) and node.func.value.id == "store":
+                        self.assertNotEqual(node.func.attr, "connection", path)
+
     def test_excel_does_not_import_sheets(self):
         root = Path(__file__).resolve().parents[1] / "jobtracker" / "adapters"
         for path in root.glob("excel*.py"):

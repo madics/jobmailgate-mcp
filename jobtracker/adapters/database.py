@@ -198,6 +198,22 @@ class SQLiteRepository:
                 for row in [con.execute(sql.WRITES_LOAD_PROPOSALS_SELECT, (pid,)).fetchone()]
             ]
 
+    def get_evidence_sources(self, job_id: str) -> tuple[set[str], set[str]]:
+        from jobtracker.adapters import sql
+
+        with self.read() as con:
+            assigned = {
+                row[0]
+                for statement in (sql.EVIDENCE_VALIDATE_SELECT, sql.EVIDENCE_VALIDATE_SELECT_2)
+                for row in con.execute(statement, (job_id,))
+            }
+            read = {
+                row[0]
+                for statement in (sql.EVIDENCE_VALIDATE_SELECT_3, sql.EVIDENCE_VALIDATE_SELECT_4)
+                for row in con.execute(statement, (job_id,))
+            }
+            return assigned, read
+
     def get_assignment_sources(self, job_id: str) -> tuple[set[str], set[tuple[str, str]]]:
         from jobtracker.adapters import sql
 

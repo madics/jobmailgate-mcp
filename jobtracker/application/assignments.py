@@ -1,17 +1,17 @@
 """Agent-led, header-first discovery and application grouping."""
 
-import json
 import uuid
 from typing import Any
 
 from jobtracker import config, gmail, header_search, mail_cache, matching, store, workbook
-from jobtracker.adapters import sql
+from jobtracker.adapters import assignment_repository
+from jobtracker.domain.records import AssignmentResult
 
 MAX_PAGE = 100
 MAX_READ = 50
 
 
-def _page(offset: Any, limit: Any) -> None:
+def _page(offset: int, limit: int) -> None:
     if (
         isinstance(offset, bool)
         or isinstance(limit, bool)
@@ -39,28 +39,7 @@ def list_headers(
     if not isinstance(only_unread, bool):
         raise ValueError("only_unread must be a boolean")
     workbook.job(job_id)
-    with store.connection() as con:
-        base = sql.ASSIGNMENTS_LIST_HEADERS_FROM
-        if only_unread:
-            base += " AND r.message_id IS NULL"
-        total = con.execute(sql.ASSIGNMENTS_LIST_HEADERS_SELECT + base, (job_id,)).fetchone()["n"]
-        rows = con.execute(
-            sql.ASSIGNMENTS_LIST_HEADERS_SELECT_2
-            + base
-            + " ORDER BY json_extract(h.metadata,'$.internal_date'),h.message_id LIMIT ? OFFSET ?",
-            (job_id, limit, offset),
-        ).fetchall()
-    result = []
-    for row in rows:
-        result.append(
-            {
-                "metadata": json.loads(row["metadata"]),
-                "classification": row["classification"],
-                "signals": json.loads(row["signals"]),
-                "read_at": row["read_at"],
-                "assigned_case_id": row["assigned_case_id"],
-            }
-        )
+    total, result = assignment_repository.headers(job_id, offset, limit, only_unread)
     next_offset = offset + len(result) if offset + len(result) < total else None
     return {"job_id": job_id, "total": total, "candidates": result, "next_offset": next_offset}
 
@@ -84,19 +63,7 @@ def _search_in_catalog(
         raise ValueError("only_unread must be a boolean")
     job = workbook.job(job_id)
     jobs, _ = workbook.refresh()
-    with store.connection() as con:
-        old = {
-            r["message_id"]
-            for r in con.execute(sql.ASSIGNMENTS__SEARCH_IN_CATALOG_SELECT, (job_id,))
-        }
-        rejected = {
-            r["message_id"]
-            for r in con.execute(sql.ASSIGNMENTS__SEARCH_IN_CATALOG_SELECT_2, (job_id,))
-        }
-        thread_rows = con.execute(
-            sql.ASSIGNMENTS__SEARCH_IN_CATALOG_SELECT_3, (job_id, job_id)
-        ).fetchall()
-    threads = [r["thread_id"] for r in thread_rows]
+    old, rejected, threads = assignment_repository.discovery_context(job_id)
     started = store.now()
     try:
         # Discovery is read-only and requests format=metadata for messages and threads.
@@ -114,25 +81,9 @@ def _search_in_catalog(
         found["candidates"] = [
             item for item in found["candidates"] if item["metadata"]["id"] not in rejected
         ]
-        with store.connection(write=True) as con:
-            con.execute(sql.ASSIGNMENTS__SEARCH_IN_CATALOG_UPDATE, (job_id,))
-            for item in found["candidates"]:
-                meta = item["metadata"]
-                con.execute(
-                    sql.ASSIGNMENTS__SEARCH_IN_CATALOG_INSERT,
-                    (
-                        job_id,
-                        meta["id"],
-                        meta["thread_id"],
-                        json.dumps(meta, ensure_ascii=False),
-                        item["classification"],
-                        json.dumps(item["signals"], ensure_ascii=False),
-                        started,
-                    ),
-                )
-            con.execute(
-                sql.ASSIGNMENTS__SEARCH_IN_CATALOG_INSERT_2, (job_id, config.START_DATE, started)
-            )
+        assignment_repository.save_discovery(
+            job_id, found["candidates"], config.START_DATE, started
+        )
         new_count = sum(item["metadata"]["id"] not in old for item in found["candidates"])
         for item in found["candidates"]:
             store.audit(
@@ -167,14 +118,7 @@ def read_candidates(
 ) -> dict[str, Any]:
     _ids(message_ids)
     job = workbook.job(job_id)
-    with store.connection() as con:
-        allowed = {
-            r["message_id"] for r in con.execute(sql.ASSIGNMENTS_READ_CANDIDATES_SELECT, (job_id,))
-        }
-        rejected = {
-            r["message_id"]
-            for r in con.execute(sql.ASSIGNMENTS_READ_CANDIDATES_SELECT_2, (job_id,))
-        }
+    allowed, rejected = assignment_repository.readable_candidates(job_id)
     if any(mid not in allowed or mid in rejected for mid in message_ids):
         raise ValueError(
             "All message IDs must be active candidates for this job and not rejected by the user."
@@ -197,11 +141,7 @@ def read_candidates(
             raise ValueError("Message is no longer in the allowed mailbox scope.")
         message["clean_body"] = matching.body_text(message, job)
         result.append(message)
-    with store.connection(write=True) as con:
-        con.executemany(
-            sql.ASSIGNMENTS_READ_CANDIDATES_INSERT,
-            [(job_id, message["id"], store.now()) for message in result],
-        )
+    assignment_repository.record_reads(job_id, [message["id"] for message in result])
     for message in result:
         store.audit("candidate_read", job_id=job_id, message=message)
     return {
@@ -218,7 +158,7 @@ def assign(
     label: str = "",
     source_job_id: str = "",
     reassign: bool = False,
-) -> dict[str, Any]:
+) -> AssignmentResult:
     _ids(message_ids)
     workbook.job(job_id)
     source_job_id = source_job_id or job_id
@@ -229,24 +169,20 @@ def assign(
         raise ValueError("A label is required for a new application.")
     if not isinstance(reassign, bool):
         raise ValueError("reassign must be a boolean")
-    with store.connection(write=True) as con:
-        if case_id and not con.execute(sql.ASSIGNMENTS_ASSIGN_SELECT, (case_id, job_id)).fetchone():
+    with assignment_repository.assignment_transaction() as transaction:
+        if case_id and not transaction.case_exists(job_id, case_id):
             raise ValueError("Application case does not exist for this job.")
         for mid in message_ids:
-            source = con.execute(sql.ASSIGNMENTS_ASSIGN_SELECT_2, (source_job_id, mid)).fetchone()
-            read = con.execute(sql.ASSIGNMENTS_ASSIGN_SELECT_3, (source_job_id, mid)).fetchone()
+            source, read, rejected_source = transaction.source_facts(source_job_id, mid)
             if not source or not read:
                 raise ValueError(
                     "Each message must first be discovered and read under source_job_id."
                 )
-            rejected_source = con.execute(
-                sql.ASSIGNMENTS_ASSIGN_SELECT_4, (source_job_id, mid)
-            ).fetchone()
             if rejected_source:
                 raise ValueError(
                     "A previously rejected source message cannot be assigned by the agent."
                 )
-            manual = con.execute(sql.ASSIGNMENTS_ASSIGN_SELECT_5, (job_id, mid)).fetchone()
+            manual, prior = transaction.decisions(job_id, mid)
             if manual and (
                 manual["state"] == "rejected"
                 or (manual["state"] == "approved" and (not case_id or manual["case_id"] != case_id))
@@ -254,38 +190,15 @@ def assign(
                 raise ValueError(
                     "This would overwrite an existing human decision; resolve it in the review UI."
                 )
-            prior = con.execute(sql.ASSIGNMENTS_ASSIGN_SELECT_6, (job_id, mid)).fetchone()
-            if prior and (not case_id or prior["case_id"] != case_id) and not reassign:
+            if prior and (not case_id or prior != case_id) and not reassign:
                 raise ValueError(
                     "Message is already assigned to another case; explicitly set reassign=true."
                 )
         if not case_id:
             case_id = uuid.uuid4().hex
-            con.execute(
-                sql.ASSIGNMENTS_ASSIGN_INSERT, (case_id, job_id, label.strip(), store.now())
-            )
+            transaction.create_case(job_id, case_id, label.strip())
         for mid in message_ids:
-            source = con.execute(sql.ASSIGNMENTS_ASSIGN_SELECT_7, (source_job_id, mid)).fetchone()
-            if source_job_id != job_id:
-                con.execute(
-                    sql.ASSIGNMENTS_ASSIGN_INSERT_2,
-                    (
-                        job_id,
-                        mid,
-                        source["thread_id"],
-                        source["metadata"],
-                        "ambiguous",
-                        json.dumps({"agent_assignment": True}),
-                        store.now(),
-                    ),
-                )
-                con.execute(sql.ASSIGNMENTS_ASSIGN_INSERT_3, (job_id, mid, store.now()))
-            con.execute(
-                sql.ASSIGNMENTS_ASSIGN_INSERT_4, (job_id, mid, case_id, source_job_id, store.now())
-            )
-            con.execute(sql.ASSIGNMENTS_ASSIGN_DELETE, (job_id, mid))
-            con.execute(sql.ASSIGNMENTS_ASSIGN_DELETE_2, (job_id, mid))
-            con.execute(sql.ASSIGNMENTS_ASSIGN_INSERT_5, (job_id, mid, case_id, store.now()))
+            transaction.save_assignment(job_id, source_job_id, mid, case_id)
     store.audit(
         "agent_assignment",
         job_id=job_id,

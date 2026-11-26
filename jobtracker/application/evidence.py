@@ -5,7 +5,6 @@ from datetime import date
 from typing import Any
 
 from jobtracker import config, proposals, store
-from jobtracker.adapters import sql
 
 VERSION = 1
 
@@ -26,11 +25,7 @@ def validate(job_id: str, message_ids: list[str], facts_json: Any, history: Any)
         raise ValueError("cases and irrelevant must be arrays.")
     proposals.validate(job_id, {"cases": cases})
     covered, excluded = set(), set()
-    with store.connection() as con:
-        assigned = {r[0] for r in con.execute(sql.EVIDENCE_VALIDATE_SELECT, (job_id,))}
-        assigned.update(r[0] for r in con.execute(sql.EVIDENCE_VALIDATE_SELECT_2, (job_id,)))
-        read = {r[0] for r in con.execute(sql.EVIDENCE_VALIDATE_SELECT_3, (job_id,))}
-        read.update(r[0] for r in con.execute(sql.EVIDENCE_VALIDATE_SELECT_4, (job_id,)))
+    assigned, read = store.SQLiteRepository(config.STATE).get_evidence_sources(job_id)
     for decision in ignored:
         if (
             not isinstance(decision, dict)

@@ -7,69 +7,30 @@ from datetime import datetime, timezone
 from typing import Any
 
 from jobtracker import matching, runs, store, workbook
-from jobtracker.adapters import sql
+from jobtracker.adapters import review_repository
 
 
 def status(job_id: str, run_id: str = "") -> dict[str, Any]:
     """Return pending/approved counts, cases, and last successful scan, not pending contents."""
     runs.call(run_id, job_id, workbook.job, job_id)
-    with store.connection() as con:
-        counts = {r["state"]: r["n"] for r in con.execute(sql.REVIEW_STATUS_SELECT, (job_id,))}
-        assessment_counts = {
-            r["classification"]: r["n"]
-            for r in con.execute(sql.REVIEW_STATUS_SELECT_2, (job_id, matching.VERSION))
-        }
-        cases = [dict(r) for r in con.execute(sql.REVIEW_STATUS_SELECT_3, (job_id,))]
-        last = con.execute(sql.REVIEW_STATUS_SELECT_4, (job_id,)).fetchone()
-        read = con.execute(sql.REVIEW_STATUS_SELECT_5, (job_id,)).fetchone()
-        header_count = con.execute(sql.REVIEW_STATUS_SELECT_6, (job_id,)).fetchone()["n"]
-        assignments = con.execute(sql.REVIEW_STATUS_SELECT_7, (job_id,)).fetchone()["n"]
-        recent_runs = [dict(r) for r in con.execute(sql.REVIEW_STATUS_SELECT_8, (job_id,))]
-        pending_proposals = [r["id"] for r in con.execute(sql.REVIEW_STATUS_SELECT_9, (job_id,))]
-    return {
-        "counts": counts,
-        "pending_assessments": assessment_counts,
-        "pending_not_reassessed": counts.get("pending", 0) - sum(assessment_counts.values()),
-        "cases": cases,
-        "header_candidates": header_count,
-        "agent_assignments": assignments,
-        "last_successful_scan": last["completed_at"] if last else None,
-        "last_read": read["last_read"],
-        "recent_runs": recent_runs,
-        "pending_proposal_ids": pending_proposals,
-    }
+    return review_repository.status(job_id, matching.VERSION)
 
 
 def context(selected_id: Any = None, show_excluded: bool = False) -> Any:
     all_jobs, inactive = workbook.refresh()
-    with store.connection() as con:
-        visible_ids = {row["job_id"] for row in con.execute(sql.REVIEW_CONTEXT_SELECT)}
+    with review_repository.review_snapshot() as snapshot:
+        visible_ids = snapshot.visible_job_ids()
         choices = [j for j in all_jobs if j["id"] in visible_ids]
         selected_id = selected_id or (choices[0]["id"] if choices else None)
         if selected_id and not any(j["id"] == selected_id for j in choices):
             raise ValueError("Unknown selected job")
         jobs = [j for j in choices if j["id"] == selected_id]
         for job in jobs:
-            job["scanned"] = bool(con.execute(sql.REVIEW_CONTEXT_SELECT_2, (job["id"],)).fetchone())
-            job["header_count"] = con.execute(sql.REVIEW_CONTEXT_SELECT_3, (job["id"],)).fetchone()[
-                "n"
-            ]
-            job["agent_count"] = con.execute(sql.REVIEW_CONTEXT_SELECT_4, (job["id"],)).fetchone()[
-                "n"
-            ]
-            job["cases"] = [dict(r) for r in con.execute(sql.REVIEW_CONTEXT_SELECT_5, (job["id"],))]
-            job["proposals"] = [
-                dict(r) for r in con.execute(sql.REVIEW_CONTEXT_SELECT_6, (job["id"],))
-            ]
-            job["runs"] = [dict(r) for r in con.execute(sql.REVIEW_CONTEXT_SELECT_7, (job["id"],))]
-            job["proposal_history"] = [
-                dict(r) for r in con.execute(sql.REVIEW_CONTEXT_SELECT_8, (job["id"],))
-            ]
-            job["write_history"] = [
-                dict(r) for r in con.execute(sql.REVIEW_CONTEXT_SELECT_9, (job["id"],))
-            ]
+            details = snapshot.context_details(job["id"])
+            message_rows = details.pop("message_rows")
+            job.update(details)
             job["messages"] = []
-            for r in con.execute(sql.REVIEW_CONTEXT_SELECT_10, (job["id"],)):
+            for r in message_rows:
                 msg = json.loads(r["snapshot"])
                 headers = {h["name"].lower(): h["value"] for h in msg.get("headers", [])}
                 msg.update(
@@ -189,20 +150,19 @@ def context(selected_id: Any = None, show_excluded: bool = False) -> Any:
 
 def correct(job_id: str, form: Any) -> Any:
     workbook.job(job_id)
-    with store.connection(write=True) as con:
-        rows = con.execute(sql.REVIEW_CORRECT_SELECT, (job_id,)).fetchall()
-        existing = {r["id"] for r in con.execute(sql.REVIEW_CORRECT_SELECT_2, (job_id,))}
+    with review_repository.review_transaction() as transaction:
+        rows, existing = transaction.messages_and_cases(job_id)
         new_cases = {}
-        for row in rows:
-            action = form.get("action_" + row["message_id"], "keep")
+        for message_id in rows:
+            action = form.get("action_" + message_id, "keep")
             if action == "keep":
                 continue
             if action not in ("approve", "reject"):
                 raise ValueError("Invalid review decision")
             case_id = None
             if action == "approve":
-                case_id = form.get("case_" + row["message_id"], "")
-                label = form.get("new_" + row["message_id"], "").strip()
+                case_id = form.get("case_" + message_id, "")
+                label = form.get("new_" + message_id, "").strip()
                 if case_id and case_id not in existing:
                     raise ValueError("Invalid review decision")
                 if not case_id and label:
@@ -210,28 +170,15 @@ def correct(job_id: str, form: Any) -> Any:
                         raise ValueError("Invalid review decision")
                     if label not in new_cases:
                         new_cases[label] = uuid.uuid4().hex
-                        con.execute(
-                            sql.REVIEW_CORRECT_INSERT,
-                            (new_cases[label], job_id, label, store.now()),
-                        )
+                        transaction.create_case(job_id, new_cases[label], label)
                     case_id = new_cases[label]
                 if not case_id:
                     raise ValueError("Each approved email must have an application.")
-            con.execute(
-                sql.REVIEW_CORRECT_UPDATE,
-                (
-                    "approved" if action == "approve" else "rejected",
-                    case_id,
-                    job_id,
-                    row["message_id"],
-                ),
-            )
-            con.execute(sql.REVIEW_CORRECT_DELETE, (job_id, row["message_id"]))
-            con.execute(sql.REVIEW_CORRECT_DELETE_2, (job_id, row["message_id"]))
+            transaction.save_decision(job_id, message_id, action, case_id)
             store.audit(
                 "review_decision",
                 job_id=job_id,
-                message_id=row["message_id"],
+                message_id=message_id,
                 action=action,
                 case_id=case_id,
             )

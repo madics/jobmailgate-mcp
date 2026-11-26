@@ -37,8 +37,9 @@ Place transport shape validation in the Pydantic models or entrypoint contracts.
 Put business rules shared by both transports and backends in application services;
 for example, source ownership checks belong in `proposals.validate`. Provider-specific
 constraints and conversion belong in the corresponding adapter. Add named repository
-operations for persistence, keeping related changes in one transaction. Existing
-services still contain older direct SQL calls; migrate them as they are changed.
+operations for persistence, keeping related changes in one transaction. Application services use named repository operations rather than opening SQLite
+connections. Keep validation in the service and preserve transaction boundaries when
+adding repository operations.
 
 ## Offline development and tests
 
