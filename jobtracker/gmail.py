@@ -1,13 +1,26 @@
+"""Compatibility import; implementation lives in adapters.gmail."""
+
+import sys
+from importlib import import_module
+
+from jobtracker.adapters.gmail import __name__ as _target
 from jobtracker.adapters.gmail import (
-    service as service,
     _service as _service,
-    message_data as message_data,
-    assess_pending as assess_pending,
-    search as search,
+)
+from jobtracker.adapters.gmail import (
     approved as approved,
 )
-"""Compatibility import; implementation lives in adapters.gmail."""
-import sys
-from jobtracker.adapters.gmail import __name__ as _target
-from importlib import import_module
+from jobtracker.adapters.gmail import (
+    assess_pending as assess_pending,
+)
+from jobtracker.adapters.gmail import (
+    message_data as message_data,
+)
+from jobtracker.adapters.gmail import (
+    search as search,
+)
+from jobtracker.adapters.gmail import (
+    service as service,
+)
+
 sys.modules[__name__] = import_module(_target)

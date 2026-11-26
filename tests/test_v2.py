@@ -2,74 +2,94 @@ import asyncio
 import unittest
 from unittest.mock import patch
 
+from helpers.sheets import SheetsFixture
 from pydantic import ValidationError
 
 from jobtracker.domain.models import Proposal
 from jobtracker.mcp_server import create_server
-import test_sheets
 
-
-from helpers.sheets import SheetsFixture
 
 class Contracts(SheetsFixture, unittest.TestCase):
     def test_v2_output_schema_preserves_compact_payload(self):
         async def exercise():
-            server = create_server('v2')
-            tools = {tool.name:tool for tool in await server.list_tools()}
+            server = create_server("v2")
+            tools = {tool.name: tool for tool in await server.list_tools()}
             self.assertTrue(all(tool.outputSchema is not None for tool in tools.values()))
-            result = await server.call_tool('list_jobs', {})
+            result = await server.call_tool("list_jobs", {})
             self.assertFalse(result.isError, result.structuredContent)
-            self.assertNotIn('url', result.structuredContent['jobs'][0])
+            self.assertNotIn("url", result.structuredContent["jobs"][0])
+
         asyncio.run(exercise())
 
     def test_v1_v2_expose_distinct_interfaces(self):
         async def exercise():
-            v1 = {tool.name for tool in await create_server('v1').list_tools()}
-            v2 = {tool.name for tool in await create_server('v2').list_tools()}
+            v1 = {tool.name for tool in await create_server("v1").list_tools()}
+            v2 = {tool.name for tool in await create_server("v2").list_tools()}
             self.assertEqual(len(v1), 14)
             self.assertEqual(len(v2), 15)
-            self.assertIn('propose_excel_changes', v1)
-            self.assertNotIn('propose_excel_changes', v2)
-            self.assertTrue({'propose_changes', 'get_run_status'} <= v2)
+            self.assertIn("propose_excel_changes", v1)
+            self.assertNotIn("propose_excel_changes", v2)
+            self.assertTrue({"propose_changes", "get_run_status"} <= v2)
+
         asyncio.run(exercise())
 
     def test_v2_rejects_unknown_fields_before_side_effects(self):
         async def exercise():
-            server = create_server('v2')
-            with patch('jobtracker.batch.create') as create:
+            server = create_server("v2")
+            with patch("jobtracker.batch.create") as create:
                 for args in [
-                    {'job_id': self.job['id'], 'proposal': {'job_status':'closed','typo':1}},
-                    {'job_id': self.job['id'], 'proposal': {'job_status':'closed'}, 'typo':1},
+                    {"job_id": self.job["id"], "proposal": {"job_status": "closed", "typo": 1}},
+                    {"job_id": self.job["id"], "proposal": {"job_status": "closed"}, "typo": 1},
                 ]:
-                    result = await server.call_tool('propose_changes', args)
+                    result = await server.call_tool("propose_changes", args)
                     self.assertTrue(result.isError)
-                    self.assertEqual(result.structuredContent['error']['code'], 'invalid_input')
+                    self.assertEqual(result.structuredContent["error"]["code"], "invalid_input")
                 create.assert_not_called()
+
         asyncio.run(exercise())
 
     def test_v2_status_only_proposal_records_decision(self):
         async def exercise():
-            server = create_server('v2')
-            result = await server.call_tool('propose_changes', {
-                'job_id':self.job['id'], 'proposal':{'job_status':'4 Odbili me',
-                'decision':{'note':'Explicit user classification', 'urls':['https://example.test/job']}}})
+            server = create_server("v2")
+            result = await server.call_tool(
+                "propose_changes",
+                {
+                    "job_id": self.job["id"],
+                    "proposal": {
+                        "job_status": "4 Odbili me",
+                        "decision": {
+                            "note": "Explicit user classification",
+                            "urls": ["https://example.test/job"],
+                        },
+                    },
+                },
+            )
             self.assertFalse(result.isError, result.structuredContent)
-            result = await server.call_tool('apply_changes', {'proposal_ids':[result.structuredContent['proposal_id']]})
+            result = await server.call_tool(
+                "apply_changes", {"proposal_ids": [result.structuredContent["proposal_id"]]}
+            )
             self.assertFalse(result.isError, result.structuredContent)
-            self.assertEqual(result.structuredContent['results'][0]['state'], 'applied')
+            self.assertEqual(result.structuredContent["results"][0]["state"], "applied")
+
         asyncio.run(exercise())
 
     def test_v2_sanitizes_unexpected_failures(self):
         async def exercise():
-            with patch('jobtracker.batch.apply_changes', side_effect=RuntimeError('sensitive internal detail')):
-                result = await create_server('v2').call_tool('apply_changes', {'proposal_ids':['one']})
+            with patch(
+                "jobtracker.batch.apply_changes",
+                side_effect=RuntimeError("sensitive internal detail"),
+            ):
+                result = await create_server("v2").call_tool(
+                    "apply_changes", {"proposal_ids": ["one"]}
+                )
             self.assertTrue(result.isError)
-            self.assertNotIn('sensitive internal detail', str(result.structuredContent))
-            self.assertEqual(result.structuredContent['error']['code'], 'internal_error')
+            self.assertNotIn("sensitive internal detail", str(result.structuredContent))
+            self.assertEqual(result.structuredContent["error"]["code"], "internal_error")
+
         asyncio.run(exercise())
 
     def test_dates_and_duplicates_are_validated(self):
         with self.assertRaises(ValidationError):
-            Proposal(cases=[{'id':'a','applied_date':'not a date'}])
+            Proposal(cases=[{"id": "a", "applied_date": "not a date"}])
         with self.assertRaises(ValidationError):
-            Proposal(cases=[{'id':'a'}, {'id':'a'}])
+            Proposal(cases=[{"id": "a"}, {"id": "a"}])

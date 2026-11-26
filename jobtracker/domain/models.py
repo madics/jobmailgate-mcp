@@ -1,4 +1,5 @@
 """Validated values shared by application services and MCP transports."""
+
 from datetime import date
 from enum import StrEnum
 from typing import Annotated, Literal
@@ -88,6 +89,7 @@ class Application(Dated):
 
 class Decision(Model):
     """Provenance is recorded data, never proof of caller authorization."""
+
     note: Annotated[str, Field(min_length=1, max_length=2000)]
     message_ids: list[Identifier] = Field(default_factory=list)
     urls: list[str] = Field(default_factory=list)
@@ -146,7 +148,7 @@ class TokenUsage(Model):
 class Trace(Model):
     trace_id: str
     tool: str
-    status: Literal['success', 'error']
+    status: Literal["success", "error"]
     duration_ms: float
     metrics: dict[str, int | float]
     token_usage: TokenUsage

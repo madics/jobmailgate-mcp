@@ -1,15 +1,15 @@
-from typing import Any, Callable, Iterator
 import json
 import sqlite3
-from pathlib import Path
 from contextlib import contextmanager
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Iterator
+
 from jobtracker import config
 
-TRACE_ID: ContextVar[str | None] = ContextVar('job_status_trace_id', default=None)
+TRACE_ID: ContextVar[str | None] = ContextVar("job_status_trace_id", default=None)
 
-SCHEMA = '''
+SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, company TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, row_number INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1);
 CREATE TABLE IF NOT EXISTS messages(job_id TEXT NOT NULL, message_id TEXT NOT NULL, thread_id TEXT NOT NULL, state TEXT NOT NULL DEFAULT 'pending', case_id TEXT, snapshot TEXT NOT NULL, PRIMARY KEY(job_id,message_id));
 CREATE TABLE IF NOT EXISTS cases(id TEXT PRIMARY KEY, job_id TEXT NOT NULL, label TEXT NOT NULL, created_at TEXT NOT NULL);
@@ -29,82 +29,95 @@ CREATE TABLE IF NOT EXISTS analysis_receipts(job_id TEXT NOT NULL, message_id TE
 CREATE TABLE IF NOT EXISTS proposal_context(proposal_id TEXT PRIMARY KEY, run_id TEXT, version INTEGER NOT NULL, relevant TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS run_documents(run_id TEXT PRIMARY KEY, document_id TEXT NOT NULL, snapshot TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS write_batches(id TEXT PRIMARY KEY, document_id TEXT NOT NULL, proposal_ids TEXT NOT NULL, before_state TEXT NOT NULL, plan TEXT NOT NULL, outcome TEXT NOT NULL, trace_id TEXT, created_at TEXT NOT NULL);
-'''
+"""
 
 SCHEMA_VERSION = 2
 _INITIALIZED: set[Path] = set()
 
 
 def _migration_one(con: Any) -> Any:
-    for statement in SCHEMA.split(';'):
+    for statement in SCHEMA.split(";"):
         if statement.strip():
             con.execute(statement)
-    additions = [('header_candidates','active','INTEGER NOT NULL DEFAULT 1'),
-                 ('document_proposals','trace_id','TEXT'),
-                 ('operation_runs','source_id',"TEXT NOT NULL DEFAULT ''"),
-                 ('operation_runs','account',"TEXT NOT NULL DEFAULT ''"),
-                 ('analysis_results','account',"TEXT NOT NULL DEFAULT ''")]
+    additions = [
+        ("header_candidates", "active", "INTEGER NOT NULL DEFAULT 1"),
+        ("document_proposals", "trace_id", "TEXT"),
+        ("operation_runs", "source_id", "TEXT NOT NULL DEFAULT ''"),
+        ("operation_runs", "account", "TEXT NOT NULL DEFAULT ''"),
+        ("analysis_results", "account", "TEXT NOT NULL DEFAULT ''"),
+    ]
     for table, column, declaration in additions:
-        if column not in {row[1] for row in con.execute(f'PRAGMA table_info({table})')}:
-            con.execute(f'ALTER TABLE {table} ADD COLUMN {column} {declaration}')
+        if column not in {row[1] for row in con.execute(f"PRAGMA table_info({table})")}:
+            con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {declaration}")
 
 
 def _migration_two(con: Any) -> Any:
-    columns = list(con.execute('PRAGMA table_info(analysis_results)'))
-    if 'account' not in {row[1] for row in columns if row[5]}:
-        con.execute('ALTER TABLE analysis_results RENAME TO analysis_results_previous')
-        con.execute("CREATE TABLE analysis_results(job_id TEXT NOT NULL, message_id TEXT NOT NULL, outcome TEXT NOT NULL, note TEXT NOT NULL, run_id TEXT NOT NULL, completed_at TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', PRIMARY KEY(job_id,message_id,account))")
-        con.execute('INSERT INTO analysis_results SELECT job_id,message_id,outcome,note,run_id,completed_at,account FROM analysis_results_previous')
-        con.execute('DROP TABLE analysis_results_previous')
+    columns = list(con.execute("PRAGMA table_info(analysis_results)"))
+    if "account" not in {row[1] for row in columns if row[5]}:
+        con.execute("ALTER TABLE analysis_results RENAME TO analysis_results_previous")
+        con.execute(
+            "CREATE TABLE analysis_results(job_id TEXT NOT NULL, message_id TEXT NOT NULL, outcome TEXT NOT NULL, note TEXT NOT NULL, run_id TEXT NOT NULL, completed_at TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', PRIMARY KEY(job_id,message_id,account))"
+        )
+        con.execute(
+            "INSERT INTO analysis_results SELECT job_id,message_id,outcome,note,run_id,completed_at,account FROM analysis_results_previous"
+        )
+        con.execute("DROP TABLE analysis_results_previous")
     for name, table, fields in [
-        ('cases_job','cases','job_id,created_at'),
-        ('headers_active','header_candidates','job_id,active'),
-        ('proposals_pending','proposals','job_id,state'),
-        ('assignments_case','agent_assignments','case_id'),
-        ('receipts_account','analysis_receipts','job_id,account,version'),
-        ('run_jobs_job','run_jobs','job_id,run_id')]:
-        con.execute(f'CREATE INDEX IF NOT EXISTS {name} ON {table}({fields})')
+        ("cases_job", "cases", "job_id,created_at"),
+        ("headers_active", "header_candidates", "job_id,active"),
+        ("proposals_pending", "proposals", "job_id,state"),
+        ("assignments_case", "agent_assignments", "case_id"),
+        ("receipts_account", "analysis_receipts", "job_id,account,version"),
+        ("run_jobs_job", "run_jobs", "job_id,run_id"),
+    ]:
+        con.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {table}({fields})")
 
 
 MIGRATIONS = {1: _migration_one, 2: _migration_two}
 
 
-def initialize(state: Any=None) -> Any:
+def initialize(state: Any = None) -> Any:
     """Adopt legacy state transactionally; back up before changing any schema."""
-    from pathlib import Path
-    from filelock import FileLock
     import uuid
+    from pathlib import Path
+
+    from filelock import FileLock
+
     state = Path(state or config.STATE)
     state.mkdir(parents=True, exist_ok=True)
-    path = state / 'state.sqlite3'
+    path = state / "state.sqlite3"
     backup = None
-    with FileLock(str(state / 'database-init.lock'), timeout=30):
+    with FileLock(str(state / "database-init.lock"), timeout=30):
         existed = path.exists() and path.stat().st_size > 0
         con = sqlite3.connect(path, timeout=30, isolation_level=None)
         try:
-            version = con.execute('PRAGMA user_version').fetchone()[0]
+            version = con.execute("PRAGMA user_version").fetchone()[0]
             if version > SCHEMA_VERSION:
-                raise ValueError('Database schema is newer than this application; upgrade the application.')
+                raise ValueError(
+                    "Database schema is newer than this application; upgrade the application."
+                )
             if version < SCHEMA_VERSION:
                 if existed:
-                    folder = state / 'database-backups'
+                    folder = state / "database-backups"
                     folder.mkdir(exist_ok=True)
-                    backup = folder / ('schema-' + str(version) + '-' + uuid.uuid4().hex + '.sqlite3')
+                    backup = folder / (
+                        "schema-" + str(version) + "-" + uuid.uuid4().hex + ".sqlite3"
+                    )
                     target = sqlite3.connect(backup)
                     try:
                         con.backup(target)
                     finally:
                         target.close()
-                con.execute('BEGIN IMMEDIATE')
+                con.execute("BEGIN IMMEDIATE")
                 try:
                     for number in range(version + 1, SCHEMA_VERSION + 1):
                         MIGRATIONS[number](con)
-                        con.execute(f'PRAGMA user_version={number}')
+                        con.execute(f"PRAGMA user_version={number}")
                     con.commit()
                 except BaseException:
                     con.rollback()
                     raise
-            con.execute('PRAGMA journal_mode=WAL')
+            con.execute("PRAGMA journal_mode=WAL")
         finally:
             con.close()
         _INITIALIZED.add(path.resolve())
@@ -112,19 +125,19 @@ def initialize(state: Any=None) -> Any:
 
 
 @contextmanager
-def connection(write: bool=False, state: Any=None) -> Iterator[Any]:
+def connection(write: bool = False, state: Any = None) -> Iterator[Any]:
     state = state or config.STATE
-    path = state / 'state.sqlite3'
+    path = state / "state.sqlite3"
     if path.resolve() not in _INITIALIZED or not path.exists():
         # Compatibility for direct Python integrations. CLI initializes at startup.
         initialize(state)
     con = sqlite3.connect(path, timeout=30, isolation_level=None)
     con.row_factory = sqlite3.Row
     try:
-        con.execute('PRAGMA busy_timeout=30000')
+        con.execute("PRAGMA busy_timeout=30000")
         if not write:
-            con.execute('PRAGMA query_only=ON')
-        con.execute('BEGIN IMMEDIATE' if write else 'BEGIN')
+            con.execute("PRAGMA query_only=ON")
+        con.execute("BEGIN IMMEDIATE" if write else "BEGIN")
         yield con
         con.commit()
     except BaseException:
@@ -136,6 +149,7 @@ def connection(write: bool=False, state: Any=None) -> Iterator[Any]:
 
 class SQLiteRepository:
     """Explicit read/write units of work bound to one state directory."""
+
     def __init__(self, state: Any) -> None:
         self.state = state
 
@@ -151,11 +165,16 @@ class SQLiteRepository:
 
 def now() -> str:
     from jobtracker.runtime import current
+
     return current().clock().isoformat()
+
 
 def audit(event: Any, **data: Any) -> None:
     if TRACE_ID.get() is not None:
-        data.setdefault('trace_id', TRACE_ID.get())
+        data.setdefault("trace_id", TRACE_ID.get())
     config.LOG.mkdir(parents=True, exist_ok=True)
-    with (config.LOG / 'audit.jsonl').open('a', encoding='utf-8') as f:
-        f.write(json.dumps({'at': now(), 'event': event, **data}, ensure_ascii=False, default=str) + '\n')
+    with (config.LOG / "audit.jsonl").open("a", encoding="utf-8") as f:
+        f.write(
+            json.dumps({"at": now(), "event": event, **data}, ensure_ascii=False, default=str)
+            + "\n"
+        )

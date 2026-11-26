@@ -1,4 +1,5 @@
 """Errors meaningful to callers, independent of transport/provider libraries."""
+
 from enum import StrEnum
 from typing import TypedDict
 
@@ -27,8 +28,12 @@ class ApplicationError(ValueError):
         self.retryable = retryable
 
     def response(self) -> ErrorInfo:
-        return {"code": self.code.value, "message": str(self),
-                "retryable": self.retryable, "details": {}}
+        return {
+            "code": self.code.value,
+            "message": str(self),
+            "retryable": self.retryable,
+            "details": {},
+        }
 
 
 class ConflictError(ApplicationError):

@@ -1,8 +1,11 @@
 """Tool-specific response contracts; external message/document fields remain JSON."""
+
 from typing import Any, Literal
+
 from pydantic import Field
-from .models import Model, Job, RunState, WriteState, RunJob, Trace
+
 from .errors import ErrorInfo
+from .models import Job, Model, RunJob, RunState, Trace, WriteState
 
 
 class ToolResult(Model):
@@ -32,7 +35,7 @@ class HeaderPage(ToolResult):
 class Messages(ToolResult):
     messages: list[dict[str, Any]]
     warning: str
-    view: Literal['clean', 'full']
+    view: Literal["clean", "full"]
     job_id: str | None = None
     original_available: bool | None = None
 
@@ -63,7 +66,7 @@ class Review(ToolResult):
 
 class Prepared(ToolResult):
     proposal_id: str
-    state: Literal['ready_to_apply']
+    state: Literal["ready_to_apply"]
 
 
 class Completed(ToolResult):
@@ -89,5 +92,5 @@ class Applied(ToolResult):
 class CatalogSearch(ToolResult):
     results: list[RunJob]
     run_id: str | None = None
-    mode: Literal['updates', 'reconcile', 'cached'] | None = None
+    mode: Literal["updates", "reconcile", "cached"] | None = None
     metrics: dict[str, int | float] = Field(default_factory=dict)

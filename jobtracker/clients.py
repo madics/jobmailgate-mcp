@@ -1,9 +1,10 @@
 """Reuse authenticated API clients within an operation, never across accounts."""
-from typing import Any, Callable, Iterator
+
 from contextlib import contextmanager
 from contextvars import ContextVar
+from typing import Any, Iterator
 
-CURRENT: ContextVar[dict[str, Any] | None] = ContextVar('api_clients', default=None)
+CURRENT: ContextVar[dict[str, Any] | None] = ContextVar("api_clients", default=None)
 
 
 @contextmanager
@@ -20,6 +21,7 @@ def session() -> Iterator[Any]:
 
 def get(name: Any, factory: Any) -> Any:
     from .runtime import current
+
     factory = current().providers.get(name, factory)
     cache = CURRENT.get()
     if cache is None:
