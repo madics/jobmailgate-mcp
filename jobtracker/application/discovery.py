@@ -1,6 +1,7 @@
 """Durable discovery and explicit analysis checkpoints, independent of delivery."""
 
 import json
+import logging
 import uuid
 from contextlib import contextmanager
 from typing import Any, Callable, Iterator, TypeVar
@@ -198,9 +199,18 @@ def search_jobs(job_ids: list[str], mode: str = "updates") -> dict[str, Any]:
                         }
                     )
                 except Exception as exc:
+                    from jobtracker.domain.errors import ApplicationError
+
+                    if isinstance(exc, (ApplicationError, ValueError)):
+                        message = str(exc)
+                    else:
+                        logging.getLogger(__name__).exception(
+                            "Discovery failed; trace_id=%s job_id=%s", store.TRACE_ID.get(), jid
+                        )
+                        message = "Internal error. Inspect the trace log."
                     with store.connection(write=True) as con:
-                        con.execute(sql.DISCOVERY_SEARCH_JOBS_UPDATE_2, (str(exc), run_id, jid))
-                    results.append({"job_id": jid, "state": "error", "error": str(exc)})
+                        con.execute(sql.DISCOVERY_SEARCH_JOBS_UPDATE_2, (message, run_id, jid))
+                    results.append({"job_id": jid, "state": "error", "error": message})
         with store.connection() as con:
             unique = con.execute(sql.DISCOVERY_SEARCH_JOBS_SELECT_4, (run_id,)).fetchone()["n"]
         measurements["unique_messages"] = unique

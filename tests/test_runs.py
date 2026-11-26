@@ -1,4 +1,4 @@
-import json
+﻿import json
 import unittest
 from unittest.mock import patch
 
@@ -17,6 +17,13 @@ class DiscoveryRuns(AgentFixture, unittest.TestCase):
                 ]
             }
         )
+
+    def test_unexpected_discovery_error_is_sanitized_and_persisted(self):
+        jid = self.jobs[0]["id"]
+        with patch.object(agent_flow, "search", side_effect=RuntimeError("secret provider detail")):
+            result = runs.search_jobs([jid])
+        self.assertEqual(result["results"][0]["error"], "Internal error. Inspect the trace log.")
+        self.assertNotIn("secret provider detail", str(runs.status(result["run_id"])))
 
     def test_119_jobs_one_catalog_read_and_shared_metadata(self):
         wb = load_workbook(config.WORKBOOK)
@@ -164,7 +171,7 @@ class DiscoveryRuns(AgentFixture, unittest.TestCase):
             headers={"Host": f"127.0.0.1:{ui.port}"},
         )
         self.assertEqual(response.status_code, 200)
-        self.assertIn("temporary Gmail outage", response.get_data(as_text=True))
+        self.assertIn("Internal error. Inspect the trace log.", response.get_data(as_text=True))
 
     def test_account_change_invalidates_old_run_and_cache_namespace(self):
         jid = self.jobs[0]["id"]
