@@ -308,76 +308,92 @@ def apply_sheets(ids: Any) -> list[dict[str, Any]]:
                 ]
     pending = [r for r in eligible if r["version"] == 2]
     while pending:
-        current = sheets.working_data(client)
-        valid = []
-        with workbook.catalog_scope(entries):
-            for row in pending[:50]:
-                try:
-                    payload = json.loads(row["body"])
-                    job = locate(current, catalog[row["job_id"]])
-                    if relevant(current, job, payload) != json.loads(row["relevant"]):
-                        raise ConflictError(
-                            "Relevant job/application values changed; create a new proposal."
+        try:
+            current = sheets.working_data(client)
+            valid = []
+            with workbook.catalog_scope(entries):
+                for row in pending[:50]:
+                    try:
+                        payload = json.loads(row["body"])
+                        job = locate(current, catalog[row["job_id"]])
+                        if relevant(current, job, payload) != json.loads(row["relevant"]):
+                            raise ConflictError(
+                                "Relevant job/application values changed; create a new proposal."
+                            )
+                        proposals.validate(row["job_id"], payload)
+                        valid.append((row, job, payload))
+                    except (ValueError, KeyError) as exc:
+                        results.append(
+                            {"proposal_id": row["id"], "state": "conflict", "error": str(exc)}
                         )
-                    proposals.validate(row["job_id"], payload)
-                    valid.append((row, job, payload))
-                except (ValueError, KeyError) as exc:
+            pending = pending[50:]
+            if not valid:
+                continue
+            sheets.target_presentation(current, [(j, p) for _, j, p in valid], client)
+            working = copy.deepcopy(current)
+            plans: list[dict[str, Any]] = []
+            selected: list[str] = []
+            for index, (row, job, payload) in enumerate(valid):
+                try:
+                    if relevant(current, job, payload) != json.loads(row["relevant"]):
+                        raise ConflictError("Relevant values changed while reading target cells.")
+                    with metrics.measure("prepare"):
+                        plan = sheets.prepare(working, job, payload)
+                    if encoded_size(combined(plans + [plan])) > MAX_BYTES:
+                        if not plans:
+                            results.append(
+                                {
+                                    "proposal_id": row["id"],
+                                    "state": "error",
+                                    "error": "Single proposal exceeds 1 MiB.",
+                                }
+                            )
+                            continue
+                        pending = [r for r, _, _ in valid[index:]] + pending
+                        break
+                    plans.append(plan)
+                    selected.append(row["id"])
+                    advance(working, plan)
+                except ValueError as exc:
                     results.append(
                         {"proposal_id": row["id"], "state": "conflict", "error": str(exc)}
                     )
-        pending = pending[50:]
-        if not valid:
-            continue
-        sheets.target_presentation(current, [(j, p) for _, j, p in valid], client)
-        working = copy.deepcopy(current)
-        plans: list[dict[str, Any]] = []
-        selected: list[str] = []
-        for index, (row, job, payload) in enumerate(valid):
+            if not selected:
+                continue
             try:
-                if relevant(current, job, payload) != json.loads(row["relevant"]):
-                    raise ConflictError("Relevant values changed while reading target cells.")
-                with metrics.measure("prepare"):
-                    plan = sheets.prepare(working, job, payload)
-                if encoded_size(combined(plans + [plan])) > MAX_BYTES:
-                    if not plans:
-                        results.append(
-                            {
-                                "proposal_id": row["id"],
-                                "state": "error",
-                                "error": "Single proposal exceeds 1 MiB.",
-                            }
-                        )
-                        continue
-                    pending = [r for r, _, _ in valid[index:]] + pending
-                    break
-                plans.append(plan)
-                selected.append(row["id"])
-                advance(working, plan)
-            except ValueError as exc:
-                results.append({"proposal_id": row["id"], "state": "conflict", "error": str(exc)})
-        if not selected:
-            continue
-        try:
-            _, recovered = commit_chunk(client, current, selected, combined(plans))
-            results.extend(
-                {"proposal_id": pid, "state": "applied", "recovered_after_error": recovered}
-                for pid in selected
+                _, recovered = commit_chunk(client, current, selected, combined(plans))
+                results.extend(
+                    {"proposal_id": pid, "state": "applied", "recovered_after_error": recovered}
+                    for pid in selected
+                )
+            except Exception as exc:
+                with store.connection() as con:
+                    states = {
+                        r["id"]: r["state"] for r in con.execute("SELECT id,state FROM proposals")
+                    }
+                results.extend(
+                    {
+                        "proposal_id": pid,
+                        "state": "applied_format_changed"
+                        if states.get(pid) == "applied"
+                        else "uncertain",
+                        "error": str(exc),
+                    }
+                    for pid in selected
+                )
+                results.extend({"proposal_id": r["id"], "state": "not_attempted"} for r in pending)
+                break
+        except Exception:
+            import logging
+
+            logging.getLogger(__name__).exception(
+                "Batch preparation failed; trace_id=%s", store.TRACE_ID.get()
             )
-        except Exception as exc:
-            with store.connection() as con:
-                states = {
-                    r["id"]: r["state"] for r in con.execute("SELECT id,state FROM proposals")
-                }
+            reported = {result["proposal_id"] for result in results}
             results.extend(
-                {
-                    "proposal_id": pid,
-                    "state": "applied_format_changed"
-                    if states.get(pid) == "applied"
-                    else "uncertain",
-                    "error": str(exc),
-                }
-                for pid in selected
+                {"proposal_id": row["id"], "state": "not_attempted"}
+                for row in eligible
+                if row["id"] not in reported
             )
-            results.extend({"proposal_id": r["id"], "state": "not_attempted"} for r in pending)
             break
     return results

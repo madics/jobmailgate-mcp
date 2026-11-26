@@ -129,6 +129,26 @@ class BatchWrites(SheetsFixture, unittest.TestCase):
         self.assertEqual(len(sheets.sheet_rows(managed, 8)), 56)
         self.assertEqual(managed["properties"]["gridProperties"]["rowCount"], 56)
 
+    def test_later_chunk_read_failure_preserves_completed_results(self):
+        jobs = self.add_jobs(55)
+        ids = [batch.create(j["id"], {"job_status": "1 U toku", "cases": []}) for j in jobs]
+        original = sheets.working_data
+        calls = 0
+
+        def fail_after_first_chunk(*args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if len(self.api.batches) == 1 and calls > 2:
+                raise RuntimeError("private upstream detail")
+            return original(*args, **kwargs)
+
+        with patch.object(sheets, "working_data", side_effect=fail_after_first_chunk):
+            result = batch.apply_changes(ids)
+        self.assertEqual(
+            [r["state"] for r in result["results"]], ["applied"] * 50 + ["not_attempted"] * 5
+        )
+        self.assertEqual(len(self.api.batches), 1)
+
     def test_unrelated_edit_and_row_move_do_not_conflict(self):
         jobs = self.add_jobs(2)
         pid = batch.create(jobs[0]["id"], {"job_status": "1 U toku", "cases": []})
