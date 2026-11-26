@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any
 
 from jobtracker import config, matching, store, workbook
+from jobtracker.domain.errors import AuthorizationError
 
 
 def service(interactive: bool = False) -> Any:
@@ -38,13 +39,13 @@ def _service(interactive: bool = False) -> Any:
             path.write_text(creds.to_json(), encoding="utf-8")
         except RefreshError as exc:
             if not interactive:
-                raise RuntimeError(
+                raise AuthorizationError(
                     "Gmail authorization expired or was revoked; run python -m jobtracker auth"
                 ) from exc
             creds = None
     if not creds or not creds.valid:
         if not interactive:
-            raise RuntimeError("Authorization required: run python -m jobtracker auth")
+            raise AuthorizationError("Authorization required: run python -m jobtracker auth")
         default_secret = config.AUTH / "credentials.json"
         if not default_secret.exists() and (config.STATE / "credentials.json").exists():
             default_secret = config.STATE / "credentials.json"
