@@ -70,6 +70,22 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
             len([event for event in self.events() if event["event"] == "mcp_tool_completed"]), 2
         )
 
+    async def test_explicit_authorization_error_wins_over_cause(self):
+        from jobtracker.domain.errors import AuthorizationError
+
+        self.server.api_version = "v2"
+
+        @self.server.tool()
+        async def revoked() -> dict:
+            try:
+                raise RuntimeError("secret provider detail")
+            except RuntimeError as exc:
+                raise AuthorizationError("Authorization failed.") from exc
+
+        response = await self.server.call_tool("revoked", {})
+        self.assertEqual(response.structuredContent["error"]["code"], "authorization")
+        self.assertNotIn("secret provider detail", str(response.structuredContent))
+
     async def test_concurrent_tool_calls_keep_separate_trace_contexts(self):
         results = await asyncio.gather(
             self.server.call_tool("echo", {"text": "first"}),

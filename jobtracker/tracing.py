@@ -74,7 +74,7 @@ class TracedFastMCP(FastMCP):
                     from .domain.errors import ApplicationError, ErrorCode
 
                     cause: BaseException = error
-                    while cause.__cause__ is not None:
+                    while not isinstance(cause, ApplicationError) and cause.__cause__ is not None:
                         cause = cause.__cause__
                     if isinstance(cause, ApplicationError):
                         failure = cause
