@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from jobtracker import config
+from jobtracker.domain.records import ProposalInput
 
 TRACE_ID: ContextVar[str | None] = ContextVar("job_status_trace_id", default=None)
 
@@ -152,6 +153,62 @@ class SQLiteRepository:
 
     def __init__(self, state: Any) -> None:
         self.state = state
+
+    def save_proposal(
+        self,
+        proposal_id: str,
+        job_id: str,
+        payload: ProposalInput,
+        run_id: str,
+        baseline: dict[str, Any],
+        account: str,
+    ) -> None:
+        from jobtracker.adapters import sql
+
+        sources = set()
+        for case in payload["cases"]:
+            sources.update(case.get("sources", []))
+            for stage in case.get("stages", []):
+                sources.update(stage.get("sources", []))
+        with self.write() as con:
+            con.execute(
+                sql.WRITES_CREATE_INSERT,
+                (
+                    proposal_id,
+                    job_id,
+                    json.dumps(payload, ensure_ascii=False),
+                    "",
+                    "pending",
+                    now(),
+                ),
+            )
+            con.execute(
+                sql.WRITES_CREATE_INSERT_2,
+                (proposal_id, run_id or None, 2, json.dumps(baseline, ensure_ascii=False)),
+            )
+            con.executemany(sql.WRITES_CREATE_DELETE, [(job_id, mid, account) for mid in sources])
+
+    def load_proposals(self, ids: list[str]) -> list[dict[str, Any] | None]:
+        from jobtracker.adapters import sql
+
+        with self.read() as con:
+            return [
+                dict(row) if row else None
+                for pid in ids
+                for row in [con.execute(sql.WRITES_LOAD_PROPOSALS_SELECT, (pid,)).fetchone()]
+            ]
+
+    def get_assignment_sources(self, job_id: str) -> tuple[set[str], set[tuple[str, str]]]:
+        from jobtracker.adapters import sql
+
+        with self.read() as con:
+            cases = {r["id"] for r in con.execute(sql.PROPOSALS_VALIDATE_SELECT, (job_id,))}
+            approved = {
+                (r["case_id"], r["message_id"])
+                for statement in (sql.PROPOSALS_VALIDATE_SELECT_2, sql.PROPOSALS_VALIDATE_SELECT_3)
+                for r in con.execute(statement, (job_id,))
+            }
+        return cases, approved
 
     def initialize(self) -> Any:
         return initialize(self.state)

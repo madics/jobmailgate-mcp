@@ -6,6 +6,7 @@ from datetime import date
 from typing import Any
 
 from jobtracker import batch, config, sheets, sheets_auth, store, workbook
+from jobtracker.domain.records import ProposalInput
 
 
 def run() -> None:
@@ -68,7 +69,7 @@ def run() -> None:
                     "INSERT INTO cases VALUES(?,?,?,?)",
                     (cid, job["id"], "Verification only", store.now()),
                 )
-            payload = {
+            payload: ProposalInput = {
                 "job_status": status,
                 "cases": [
                     {

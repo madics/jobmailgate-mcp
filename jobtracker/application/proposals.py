@@ -3,8 +3,8 @@
 from datetime import date
 from typing import Any
 
-from jobtracker import store, workbook
-from jobtracker.adapters import sql
+from jobtracker import config, store, workbook
+from jobtracker.domain.records import ProposalInput
 
 CASE_HEADERS = [
     "ID prijave",
@@ -28,20 +28,11 @@ STAGE_HEADERS = [
 ]
 
 
-def validate(job_id: str, payload: Any) -> Any:
+def validate(job_id: str, payload: ProposalInput) -> dict[str, Any]:
     job = workbook.job(job_id)
     if not isinstance(payload, dict) or not isinstance(payload.get("cases"), list):
         raise ValueError("Proposal must contain a cases array.")
-    with store.connection() as con:
-        cases = {r["id"] for r in con.execute(sql.PROPOSALS_VALIDATE_SELECT, (job_id,))}
-        approved = {
-            (r["case_id"], r["message_id"])
-            for r in con.execute(sql.PROPOSALS_VALIDATE_SELECT_2, (job_id,))
-        }
-        approved.update(
-            (r["case_id"], r["message_id"])
-            for r in con.execute(sql.PROPOSALS_VALIDATE_SELECT_3, (job_id,))
-        )
+    cases, approved = store.SQLiteRepository(config.STATE).get_assignment_sources(job_id)
     seen = set()
 
     def text(value: Any, limit: int = 2000) -> Any:
@@ -87,7 +78,7 @@ def validate(job_id: str, payload: Any) -> Any:
     return job
 
 
-def create(job_id: str, payload: Any) -> str:
+def create(job_id: str, payload: ProposalInput) -> str:
     from jobtracker.adapters import legacy
 
     return legacy.create(job_id, payload)

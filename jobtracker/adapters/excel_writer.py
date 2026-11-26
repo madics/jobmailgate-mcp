@@ -63,12 +63,14 @@ def apply_excel(ids: Any) -> list[dict[str, Any]]:
             raise ValueError("Only one proposal per job is allowed in a group.")
         results = []
         legacy = [r for r in pending if r["version"] != 2]
-        for row in legacy:
+        for legacy_row in legacy:
             try:
-                proposals.apply(row["id"])
-                results.append({"proposal_id": row["id"], "state": "applied"})
+                proposals.apply(legacy_row["id"])
+                results.append({"proposal_id": legacy_row["id"], "state": "applied"})
             except (ValueError, OSError) as exc:
-                results.append({"proposal_id": row["id"], "state": "conflict", "error": str(exc)})
+                results.append(
+                    {"proposal_id": legacy_row["id"], "state": "conflict", "error": str(exc)}
+                )
         entries, _ = workbook.refresh()
         fingerprint = workbook.fingerprint()
         wb = load_workbook(config.WORKBOOK, rich_text=True)

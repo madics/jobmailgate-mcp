@@ -1,9 +1,10 @@
 """Scoped local MCP server with validated, journaled writes and optional review UI."""
 
 import json
-from typing import Any
+from typing import Any, cast
 
 from jobtracker import agent_flow, batch, catalog, gmail, presentation, runs, workbook
+from jobtracker.domain.records import ProposalInput
 from jobtracker.presentation import MessageView
 from jobtracker.tracing import TracedFastMCP
 
@@ -289,7 +290,10 @@ def create_server(api_version: str = "v2") -> Any:
         """Prepare typed changes; apply_changes performs the validated write."""
         payload = proposal.model_dump(mode="json", exclude_unset=True)
         payload.setdefault("cases", [])
-        return {"proposal_id": batch.create(job_id, payload, run_id), "state": "ready_to_apply"}
+        return {
+            "proposal_id": batch.create(job_id, cast(ProposalInput, payload), run_id),
+            "state": "ready_to_apply",
+        }
 
     @typed_tool(server, "complete_job_analysis", Completed)
     def finish(

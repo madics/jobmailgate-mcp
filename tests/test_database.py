@@ -106,6 +106,18 @@ class Migrations(unittest.TestCase):
             with self.assertRaises(sqlite3.OperationalError):
                 reader.execute("INSERT INTO cases VALUES('other','job','label','date')")
 
+    def test_save_proposal_rolls_back_context_and_receipts_on_failure(self):
+        repository = store.SQLiteRepository(self.state)
+        repository.initialize()
+        payload = {"cases": [{"id": "case", "sources": ["message"]}]}
+        with store.connection(write=True) as con:
+            con.execute(
+                "CREATE TRIGGER reject_context BEFORE INSERT ON proposal_context BEGIN SELECT RAISE(ABORT, 'failed'); END"
+            )
+        with self.assertRaises(sqlite3.IntegrityError):
+            repository.save_proposal("proposal", "job", payload, "run", {}, "account")
+        self.assertEqual(repository.load_proposals(["proposal"]), [None])
+
     def test_normal_reads_do_not_initialize_schema(self):
         store.initialize()
         with patch.object(
