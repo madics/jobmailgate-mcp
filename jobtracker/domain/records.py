@@ -1,6 +1,6 @@
 """Existing table conventions and typed application records."""
 
-from typing import NotRequired, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 
 def managed_name(name: str) -> bool:
@@ -30,3 +30,62 @@ class ProposalInput(TypedDict):
     cases: list[CaseInput]
     job_status: NotRequired[str | None]
     decision: NotRequired[dict[str, object] | None]
+
+
+class CatalogRow(TypedDict):
+    company: str
+    title: str
+    url: str
+    status: str
+    row: int
+    id: NotRequired[str]
+
+
+class HistoryRow(TypedDict):
+    sheet: str
+    values: dict[str, object]
+
+
+class WriteOutcome(TypedDict):
+    proposal_id: str
+    state: Literal[
+        "applied", "conflict", "error", "uncertain", "not_attempted", "applied_format_changed"
+    ]
+    error: NotRequired[str]
+    error_code: NotRequired[str]
+    replayed: NotRequired[bool]
+    recovered_after_error: NotRequired[bool]
+
+
+class AssignmentResult(TypedDict):
+    job_id: str
+    case_id: str
+    assigned_message_ids: list[str]
+
+
+class CompletionResult(TypedDict):
+    run_id: str
+    job_id: str
+    state: str
+    remaining: int
+
+
+class WriteBatchResult(TypedDict):
+    results: list[WriteOutcome]
+    metrics: dict[str, int | float]
+
+
+class RunJobResult(TypedDict):
+    job_id: str
+    state: str
+    total_candidates: NotRequired[int]
+    analysis_candidates: NotRequired[int]
+    pending_proposal_ids: NotRequired[list[str]]
+    error: NotRequired[str]
+
+
+class DiscoveryResult(TypedDict):
+    run_id: str
+    mode: str
+    results: list[RunJobResult]
+    metrics: NotRequired[dict[str, int | float]]
