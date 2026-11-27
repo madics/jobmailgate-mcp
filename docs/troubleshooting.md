@@ -2,7 +2,7 @@
 
 | Symptom | Action |
 | --- | --- |
-| `jobtracker` not found | Run `uv tool update-shell`, reopen the terminal, or use `uv run python -m jobtracker` from the checkout. |
+| `jobmailgate` not found | Run `uv tool update-shell`, reopen the terminal, or use `uv run python -m jobmailgate` from the checkout. |
 | OAuth JSON not found | Supply the full filename including `.json`; PowerShell `Test-Path -LiteralPath $env:GOOGLE_CLIENT_SECRET -PathType Leaf` must return `True`. |
 | Google 403: application testing | Add the signing-in account under Google Auth Platform -> Audience -> Test users in the OAuth client's project. |
 | API disabled | Enable Gmail API, and for Sheets also Drive API, Sheets API and Picker API, in that same project. |

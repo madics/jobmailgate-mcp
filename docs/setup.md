@@ -4,9 +4,11 @@
 
 The installed application must work independently of the checkout. Use a private JSON file and pass its absolute path with `--config`.
 
-Configuration-file precedence is: explicit `--config`, then `JOB_STATUS_CONFIG`, then the per-user `config.json`, then `job-status.json` in the working directory. An explicitly requested missing file is an error. Environment variables override values in the selected file.
+Configuration-file precedence is: explicit `--config`, then `JOBMAILGATE_CONFIG` (with `JOB_STATUS_CONFIG` as a fallback), then the new per-user `config.json`, then the legacy per-user `config.json`, then checkout-local `jobmailgate.json`, then legacy `job-status.json`. An explicitly requested missing file is an error. Environment variables override values in the selected file.
 
-The per-user location is `%LOCALAPPDATA%/job-status-mcp/config.json` on Windows, or `~/job-status-mcp/config.json` when `LOCALAPPDATA` is absent. The historical directory name is intentional: upgrades preserve existing tokens and state.
+The new per-user location is `%LOCALAPPDATA%/jobmailgate-mcp/config.json` on Windows, or `~/jobmailgate-mcp/config.json` when `LOCALAPPDATA` is absent. The old `job-status-mcp/config.json` location is still read. Existing `job-status-mcp` data directories are reused for default state and authorization paths; new installations use `jobmailgate-mcp`. Explicit paths override those defaults. No tokens or databases are moved by the rename.
+
+Use `jobmailgate.example.json` from the checkout as a starting point for your private configuration. Keep personal configuration outside Git.
 
 For Google Sheets:
 
@@ -31,7 +33,7 @@ This is required because the application uses your OAuth client rather than a sh
 1. Open [Google Cloud Console](https://console.cloud.google.com/) and create or select a project.
 2. Under **APIs & Services -> Library**, enable **Gmail API**.
 3. For Sheets, also enable **Google Drive API**, **Google Sheets API**, and **Google Picker API**.
-4. Configure **Google Auth Platform** branding and audience. For a personal account, use an external application in testing and add your own Google account under **Audience -> Test users**.
+4. Configure **Google Auth Platform** branding and audience. For a new OAuth application, use **JobMailGate MCP** as the display name. Existing OAuth clients and credentials continue to work with their existing display name. For a personal account, use an external application in testing and add your own Google account under **Audience -> Test users**.
 5. Configure data access for Gmail `gmail.readonly` and Sheets `drive.file`. They are requested through separate authorization flows.
 6. Under **Clients**, create an OAuth client of type **Desktop app**. Download its JSON file to a private local directory.
 
@@ -44,7 +46,7 @@ In PowerShell:
 ```powershell
 $env:GOOGLE_CLIENT_SECRET = 'C:/private/client_secret.json'
 Test-Path -LiteralPath $env:GOOGLE_CLIENT_SECRET -PathType Leaf
-jobtracker --config C:/private/job-status.json auth
+jobmailgate --config C:/private/jobmailgate.json auth
 ```
 
 `Test-Path` must print `True`. Complete Google's browser flow and wait for `Authorization succeeded.` in the terminal. Gmail authorization permits programmatic mailbox reading; the server's catalog and candidate checks restrict what its tools expose. It cannot send, delete or edit mail.
@@ -56,8 +58,8 @@ On macOS/Linux, set the variable with `export GOOGLE_CLIENT_SECRET='/private/cli
 Skip this step for Excel.
 
 ```powershell
-jobtracker --config C:/private/job-status.json sheets-auth
-jobtracker --config C:/private/job-status.json sheets-check
+jobmailgate --config C:/private/jobmailgate.json sheets-auth
+jobmailgate --config C:/private/jobmailgate.json sheets-check
 ```
 
 Use the account that owns or can edit the configured sheet. In the Google Picker flow, select that exact document. A different file ID is rejected. The application stores the Sheets token separately from the Gmail token; setup errors can retain pending approval so you can fix headers without repeating consent.
@@ -69,18 +71,18 @@ If you use a separate desktop client for Sheets, set `GOOGLE_SHEETS_CLIENT_SECRE
 ## 5. Verify on a disposable copy
 
 ```powershell
-jobtracker --config C:/private/job-status.json sheets-verify
+jobmailgate --config C:/private/jobmailgate.json sheets-verify
 ```
 
 This command creates a Google Drive copy, tests changes there and compares the source before and after. It retains the copy and local report for inspection. It verifies literal text, stage creation/removal, idempotent writes and existing presentation. It does not authorize migration of an Excel file into your document.
 
 ## 6. Register the MCP server
 
-Your MCP client launches a child process and exchanges messages over stdio. This is not a publicly hosted endpoint. Configure `jobtracker` as the executable and these separate arguments:
+Your MCP client launches a child process and exchanges messages over stdio. This is not a publicly hosted endpoint. Configure `jobmailgate` as the executable and these separate arguments:
 
 ```text
 --config
-C:/private/job-status.json
+C:/private/jobmailgate.json
 serve
 --api-version
 v2
@@ -94,22 +96,24 @@ If you use Codex, register these executable/argument values through its MCP conf
 
 Keep the config and state paths the same. Valid stored tokens do not need the OAuth client JSON at every launch. If Google expires or revokes consent, repeat the relevant authorization command. Testing-mode OAuth applications may require periodic reauthorization depending on Google's consent policy.
 
-The optional local review UI is available through `jobtracker --config C:/private/job-status.json review`. It uses loopback and an access key and must use the same configuration as the server.
+The optional local review UI is available through `jobmailgate --config C:/private/jobmailgate.json review`. It uses loopback and an access key and must use the same configuration as the server.
 
 ## Settings reference
 
 | Environment variable | JSON key | Default / purpose |
 | --- | --- | --- |
-| `JOB_STATUS_CONFIG` | — | Explicit configuration file |
-| `JOB_STATUS_BACKEND` | `backend` | `xlsx` or `sheets` |
-| `JOB_STATUS_SPREADSHEET_ID` | `spreadsheet_id` | Fixed Sheets document ID |
-| `JOB_STATUS_WORKBOOK` | `workbook` | `1- Job search.xlsx` in the working directory |
-| `JOB_STATUS_STATE` | `state` | Per-source local state directory |
-| `JOB_STATUS_AUTH` | `auth` | Shared local `auth` directory |
-| `JOB_STATUS_LOG` | `log` | State directory's `logs` subdirectory |
-| `JOB_STATUS_START_DATE` | `start_date` | Empty means the full scoped email history |
+| `JOBMAILGATE_CONFIG` | — | Explicit configuration file |
+| `JOBMAILGATE_BACKEND` | `backend` | `xlsx` or `sheets` |
+| `JOBMAILGATE_SPREADSHEET_ID` | `spreadsheet_id` | Fixed Sheets document ID |
+| `JOBMAILGATE_WORKBOOK` | `workbook` | `1- Job search.xlsx` in the working directory |
+| `JOBMAILGATE_STATE` | `state` | Per-source local state directory |
+| `JOBMAILGATE_AUTH` | `auth` | Shared local `auth` directory |
+| `JOBMAILGATE_LOG` | `log` | State directory's `logs` subdirectory |
+| `JOBMAILGATE_START_DATE` | `start_date` | Empty means the full scoped email history |
 | `GOOGLE_CLIENT_SECRET` | — | Path to Gmail OAuth desktop JSON |
 | `GOOGLE_SHEETS_CLIENT_SECRET` | — | Optional separate Sheets OAuth JSON |
-| `JOB_STATUS_REVIEW_PORT` | — | Local review port, default `8765` |
+| `JOBMAILGATE_REVIEW_PORT` | — | Local review port, default `8765` |
 
 Default state is partitioned by the hash of the Sheets ID or Excel path. Do not reuse another source's state directory to bypass that separation. Environment variables set in one terminal are not automatically inherited by an already-running MCP client.
+
+All `JOB_STATUS_*` variables remain supported as legacy aliases. When both forms are set, `JOBMAILGATE_*` takes precedence for the same setting. The Google credential variable names are unchanged. `jobtracker` and `python -m jobtracker` remain compatibility launchers; new setups should use `jobmailgate` or `python -m jobmailgate`.

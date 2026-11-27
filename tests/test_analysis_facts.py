@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from helpers.gmail import AgentFixture
 
-from jobtracker import agent_flow, batch, gmail, mail_cache, runs, store, workbook
+from jobmailgate import agent_flow, batch, gmail, mail_cache, runs, store, workbook
 
 
 class PersistedAnalysis(AgentFixture, unittest.TestCase):

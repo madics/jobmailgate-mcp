@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-from jobtracker import sheets, store, workbook
+from jobmailgate import sheets, store, workbook
 
 
 def cell(text, **extra):
@@ -237,8 +237,8 @@ class SheetsFixture:
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.api = FakeSheets()
-        from jobtracker.runtime import create_application
-        from jobtracker.settings import Settings
+        from jobmailgate.runtime import create_application
+        from jobmailgate.settings import Settings
 
         settings = Settings(
             backend="sheets",

@@ -6,7 +6,7 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-from jobtracker import config, store
+from jobmailgate import config, store
 
 
 @contextmanager

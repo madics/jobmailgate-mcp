@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from openpyxl import Workbook
 
-from jobtracker import config, gmail, workbook
+from jobmailgate import config, gmail, workbook
 
 
 class FakeRequest:

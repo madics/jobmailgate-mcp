@@ -1,6 +1,6 @@
 import unittest
 
-from jobtracker import header_search, matching
+from jobmailgate import header_search, matching
 
 
 class HeaderSearch(unittest.TestCase):

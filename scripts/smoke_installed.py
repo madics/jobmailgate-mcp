@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from importlib.metadata import version
@@ -13,7 +14,7 @@ from mcp.client.stdio import stdio_client
 
 
 async def main() -> None:
-    assert version("job-application-tracker-mcp") == "0.2.0"
+    assert version("jobmailgate-mcp") == "0.2.0"
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         config = root / "config.json"
@@ -28,25 +29,48 @@ async def main() -> None:
                 }
             )
         )
-        env = {k: v for k, v in os.environ.items() if not k.startswith(("JOB_STATUS_", "GOOGLE_"))}
-        for api, count, name in [
-            ("v1", 14, "propose_excel_changes"),
-            ("v2", 15, "propose_changes"),
+        env = {
+            k: v
+            for k, v in os.environ.items()
+            if not k.startswith(("JOBMAILGATE_", "JOB_STATUS_", "GOOGLE_"))
+        }
+        for command in ("jobmailgate", "jobtracker"):
+            executable = Path(sys.executable).parent / (
+                command + (".exe" if os.name == "nt" else "")
+            )
+            result = subprocess.run(
+                [str(executable), "--help"],
+                cwd=root,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=20,
+            )
+            assert result.returncode == 0, result.stderr
+            assert "JobMailGate MCP" in result.stdout
+        for module, api, count, name in [
+            ("jobmailgate", "v1", 14, "propose_excel_changes"),
+            ("jobmailgate", "v2", 15, "propose_changes"),
+            ("jobtracker", "v1", 14, "propose_excel_changes"),
+            ("jobtracker", "v2", 15, "propose_changes"),
         ]:
             params = StdioServerParameters(
                 command=sys.executable,
-                args=["-m", "jobtracker", "--config", str(config), "serve", "--api-version", api],
+                args=["-m", module, "--config", str(config), "serve", "--api-version", api],
                 cwd=str(root),
                 env=env,
             )
             async with stdio_client(params) as (read, write):
                 async with ClientSession(read, write) as session:
-                    await session.initialize()
+                    initialized = await session.initialize()
+                    assert initialized.serverInfo.name == "JobMailGate MCP"
                     tools = await session.list_tools()
                     assert len(tools.tools) == count
                     assert name in {tool.name for tool in tools.tools}
-    print("Installed wheel: both MCP interfaces discovered without credentials.")
+    print(
+        "JobMailGate wheel: new and legacy launchers discover both MCP interfaces without credentials."
+    )
 
 
 if __name__ == "__main__":
-    asyncio.run(asyncio.wait_for(main(), timeout=60))
+    asyncio.run(asyncio.wait_for(main(), timeout=120))

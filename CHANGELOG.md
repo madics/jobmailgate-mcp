@@ -2,6 +2,7 @@
 
 ## 0.2.0
 
+- Rename the project to JobMailGate MCP, publish checkout artifacts as `jobmailgate-mcp`, and use `jobmailgate` for the Python package, CLI, MCP server identity and local UI. Retain legacy launchers, imports, settings and existing state/authentication locations.
 - Add structured MCP v2 proposals/facts and a separate run-status tool; retain explicit v1 mode for 0.2.x.
 - Fix missing/misclassified results after uncertain legacy writes and preserve batch input order.
 - Separate application workflows, provider writers, persistence statements and thin entrypoints.

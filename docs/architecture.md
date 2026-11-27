@@ -11,6 +11,8 @@
 
 `runtime.Application` binds immutable settings, the local repository, selected backend and clock. Invocation scopes keep settings separate. Root-level modules remain compatibility import facades during the 0.2 transition. New implementation belongs in the corresponding layer, not in a facade.
 
+The canonical package is `jobmailgate`. The former `jobtracker` namespace redirects imports to the same canonical module objects through a small compatibility hook; it contains no application logic. Both console names launch `jobmailgate.__main__:main`.
+
 Sheets and Excel share a backend contract, not provider representations. Sheets handles atomic request groups and presentation checks; Excel prepares accepted changes in memory and replaces the workbook once. Legacy proposals keep their original checks and journals through the compatibility adapter.
 
 ## Processing

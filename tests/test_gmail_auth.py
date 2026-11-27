@@ -7,9 +7,9 @@ from unittest.mock import Mock, patch
 
 from google.auth.exceptions import RefreshError
 
-from jobtracker import config
-from jobtracker.adapters import gmail
-from jobtracker.domain.errors import AuthorizationError
+from jobmailgate import config
+from jobmailgate.adapters import gmail
+from jobmailgate.domain.errors import AuthorizationError
 
 
 class GmailAuthorization(unittest.TestCase):

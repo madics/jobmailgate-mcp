@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from openpyxl import Workbook, load_workbook
 
-from jobtracker import config, gmail, matching, proposals, store, ui, workbook
+from jobmailgate import config, gmail, matching, proposals, store, ui, workbook
 
 
 class Workflow(unittest.TestCase):

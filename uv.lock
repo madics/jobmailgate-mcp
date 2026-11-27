@@ -726,7 +726,7 @@ wheels = [
 ]
 
 [[package]]
-name = "job-application-tracker-mcp"
+name = "jobmailgate-mcp"
 version = "0.2.0"
 source = { editable = "." }
 dependencies = [

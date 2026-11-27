@@ -5,8 +5,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from jobtracker import config, store
-from jobtracker.tracing import TracedFastMCP, serialized, token_counter
+from jobmailgate import config, store
+from jobmailgate.tracing import TracedFastMCP, serialized, token_counter
 
 
 class Tracing(unittest.IsolatedAsyncioTestCase):
@@ -71,7 +71,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_explicit_authorization_error_wins_over_cause(self):
-        from jobtracker.domain.errors import AuthorizationError
+        from jobmailgate.domain.errors import AuthorizationError
 
         self.server.api_version = "v2"
 
@@ -101,7 +101,7 @@ class Tracing(unittest.IsolatedAsyncioTestCase):
     async def test_missing_tokenizer_falls_back_without_breaking_tool(self):
         token_counter.cache_clear()
         try:
-            with patch("jobtracker.tracing.tiktoken.get_encoding", side_effect=OSError("offline")):
+            with patch("jobmailgate.tracing.tiktoken.get_encoding", side_effect=OSError("offline")):
                 response = await self.server.call_tool("echo", {"text": "Преглед"})
             self.assertFalse(response.isError)
             usage = response.structuredContent["trace"]["token_usage"]

@@ -1,0 +1,156 @@
+"""SQLite operations for discovery runs and analysis checkpoints."""
+
+import json
+from typing import Any, cast
+
+from jobmailgate import store
+from jobmailgate.adapters import sql
+from jobmailgate.domain.records import ActiveCatalogRow, RunScope
+
+
+class DiscoveryRepository:
+    def scope(self, run_id: str, job_id: str) -> RunScope | None:
+        with store.connection() as con:
+            row = con.execute(sql.DISCOVERY_SCOPE_SELECT, (run_id,)).fetchone()
+            member = (
+                not job_id or con.execute(sql.DISCOVERY_SCOPE_SELECT_2, (run_id, job_id)).fetchone()
+            )
+            if not row or not member:
+                return None
+            return {
+                "source_id": row["source_id"],
+                "account": row["account"],
+                "catalog": cast(list[ActiveCatalogRow], json.loads(row["catalog"])),
+            }
+
+    def document(self, run_id: str) -> dict[str, Any] | None:
+        with store.connection() as con:
+            row = con.execute(sql.DISCOVERY_DOCUMENT_SELECT, (run_id,)).fetchone()
+            return dict(row) if row else None
+
+    def save_document(self, run_id: str, document_id: str, data: dict[str, Any]) -> None:
+        with store.connection(write=True) as con:
+            con.execute(sql.DISCOVERY_DOCUMENT_INSERT, (run_id, document_id, json.dumps(data)))
+
+    def status(self, run_id: str) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        with store.connection() as con:
+            row = con.execute(sql.DISCOVERY_STATUS_SELECT, (run_id,)).fetchone()
+            jobs = con.execute(sql.DISCOVERY_STATUS_SELECT_2, (run_id,)).fetchall()
+            return dict(row), [dict(job) for job in jobs]
+
+    def start_run(
+        self,
+        run_id: str,
+        entries: list[ActiveCatalogRow],
+        mode: str,
+        source_id: str,
+        account: str,
+        job_ids: list[str],
+    ) -> None:
+        with store.connection(write=True) as con:
+            con.execute(
+                sql.DISCOVERY_SEARCH_JOBS_INSERT,
+                (run_id, json.dumps(entries), mode, store.now(), source_id, account),
+            )
+            con.executemany(sql.DISCOVERY_SEARCH_JOBS_INSERT_2, [(run_id, jid) for jid in job_ids])
+
+    def cached_count(self, account: str, job_id: str) -> int:
+        with store.connection() as con:
+            return int(
+                con.execute(sql.DISCOVERY_SEARCH_JOBS_SELECT, (account, job_id)).fetchone()[0]
+            )
+
+    def save_candidates(
+        self, run_id: str, job_id: str, mode: str, account: str, version: int
+    ) -> tuple[list[str], list[str]]:
+        with store.connection(write=True) as con:
+            rows = con.execute(
+                sql.DISCOVERY_SEARCH_JOBS_SELECT_2, (job_id, mode, account, mode, account, version)
+            ).fetchall()
+            ids = [r["message_id"] for r in rows]
+            if mode == "reconcile":
+                con.executemany(
+                    sql.DISCOVERY_SEARCH_JOBS_DELETE, [(job_id, mid, account) for mid in ids]
+                )
+            con.execute(sql.DISCOVERY_SEARCH_JOBS_UPDATE, (json.dumps(ids), run_id, job_id))
+            pending = [r["id"] for r in con.execute(sql.DISCOVERY_SEARCH_JOBS_SELECT_3, (job_id,))]
+            return ids, pending
+
+    def save_error(self, run_id: str, job_id: str, message: str) -> None:
+        with store.connection(write=True) as con:
+            con.execute(sql.DISCOVERY_SEARCH_JOBS_UPDATE_2, (message, run_id, job_id))
+
+    def unique_count(self, run_id: str) -> int:
+        with store.connection() as con:
+            return int(con.execute(sql.DISCOVERY_SEARCH_JOBS_SELECT_4, (run_id,)).fetchone()["n"])
+
+    def save_summary(self, run_id: str, result: dict[str, Any]) -> None:
+        with store.connection(write=True) as con:
+            con.execute(sql.DISCOVERY_SEARCH_JOBS_UPDATE_3, (json.dumps(result), run_id))
+
+    def candidate_ids(self, run_id: str, job_id: str) -> set[str]:
+        with store.connection() as con:
+            row = con.execute(sql.DISCOVERY_LIST_HEADERS_SELECT, (run_id, job_id)).fetchone()
+            return set(json.loads(row["candidate_ids"]))
+
+    def begin_analysis(
+        self, run_id: str, job_id: str, message_ids: list[str], account: str
+    ) -> tuple[set[str], bool]:
+        with store.connection(write=True) as con:
+            row = con.execute(sql.DISCOVERY_COMPLETE_SELECT, (run_id, job_id)).fetchone()
+            ids = set(json.loads(row["candidate_ids"]))
+            if row["state"] == "error" or not set(message_ids) <= ids:
+                raise ValueError("Analysis must refer to successfully discovered run candidates.")
+            applied = bool(
+                con.execute(sql.DISCOVERY_COMPLETE_SELECT_2, (run_id, job_id)).fetchone()
+            )
+            con.executemany(
+                sql.DISCOVERY_COMPLETE_DELETE, [(job_id, mid, account) for mid in message_ids]
+            )
+            if message_ids:
+                con.execute(sql.DISCOVERY_COMPLETE_UPDATE, (run_id, job_id))
+            return ids, applied
+
+    def finish_analysis(
+        self,
+        run_id: str,
+        job_id: str,
+        message_ids: list[str],
+        account: str,
+        outcome: str,
+        note: str,
+        facts: dict[str, Any],
+        version: int,
+        ids: set[str],
+    ) -> tuple[str, set[str]]:
+        with store.connection(write=True) as con:
+            for mid in message_ids:
+                con.execute(
+                    sql.DISCOVERY_COMPLETE_INSERT,
+                    (job_id, mid, outcome, note, run_id, store.now(), account),
+                )
+                if outcome != "needs_attention":
+                    con.execute(
+                        sql.DISCOVERY_COMPLETE_INSERT_2,
+                        (
+                            job_id,
+                            mid,
+                            account,
+                            version,
+                            json.dumps(facts, ensure_ascii=False),
+                            store.now(),
+                        ),
+                    )
+            done = {
+                r["message_id"]
+                for r in con.execute(sql.DISCOVERY_COMPLETE_SELECT_3, (job_id, account, version))
+            }
+            state = (
+                "needs_attention"
+                if outcome == "needs_attention"
+                else "completed"
+                if ids <= done
+                else "pending"
+            )
+            con.execute(sql.DISCOVERY_COMPLETE_UPDATE_2, (state, run_id, job_id))
+            return state, done

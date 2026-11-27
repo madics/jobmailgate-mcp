@@ -5,8 +5,8 @@ from unittest.mock import patch
 from helpers.sheets import SheetsFixture
 from pydantic import ValidationError
 
-from jobtracker.domain.models import Proposal
-from jobtracker.mcp_server import create_server
+from jobmailgate.domain.models import Proposal
+from jobmailgate.mcp_server import create_server
 
 
 class Contracts(SheetsFixture, unittest.TestCase):
@@ -36,7 +36,7 @@ class Contracts(SheetsFixture, unittest.TestCase):
     def test_v2_rejects_unknown_fields_before_side_effects(self):
         async def exercise():
             server = create_server("v2")
-            with patch("jobtracker.batch.create") as create:
+            with patch("jobmailgate.batch.create") as create:
                 for args in [
                     {"job_id": self.job["id"], "proposal": {"job_status": "closed", "typo": 1}},
                     {"job_id": self.job["id"], "proposal": {"job_status": "closed"}, "typo": 1},
@@ -76,7 +76,7 @@ class Contracts(SheetsFixture, unittest.TestCase):
     def test_v2_sanitizes_unexpected_failures(self):
         async def exercise():
             with patch(
-                "jobtracker.batch.apply_changes",
+                "jobmailgate.batch.apply_changes",
                 side_effect=RuntimeError("sensitive internal detail"),
             ):
                 result = await create_server("v2").call_tool(
@@ -96,9 +96,9 @@ class Contracts(SheetsFixture, unittest.TestCase):
                 {"job_id": self.job["id"], "proposal": {"job_status": "4 Odbili me"}},
             )
             with (
-                self.assertLogs("jobtracker.adapters.sheets_writer", level="ERROR") as logs,
+                self.assertLogs("jobmailgate.adapters.sheets_writer", level="ERROR") as logs,
                 patch(
-                    "jobtracker.adapters.sheets_writer.verify_presentation",
+                    "jobmailgate.adapters.sheets_writer.verify_presentation",
                     side_effect=RuntimeError("private verification detail"),
                 ),
             ):

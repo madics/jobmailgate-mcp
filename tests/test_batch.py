@@ -7,8 +7,8 @@ from unittest.mock import patch
 import test_sheets
 from helpers.sheets import SheetsFixture
 
-from jobtracker import batch, mail_cache, proposals, runs, sheets, store, workbook
-from jobtracker.adapters import sheets_writer as sheet_writer
+from jobmailgate import batch, mail_cache, proposals, runs, sheets, store, workbook
+from jobmailgate.adapters import sheets_writer as sheet_writer
 
 cell = test_sheets.cell
 

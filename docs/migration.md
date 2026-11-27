@@ -1,11 +1,19 @@
 # Upgrading to 0.2 and recovering failures
 
+## JobMailGate naming
+
+The project is now **JobMailGate MCP**, the distribution is `jobmailgate-mcp`, and the Python package and console command are `jobmailgate`. Install the renamed checkout with `uv sync --locked` or `uv tool install . --python 3.13`.
+
+Existing `jobtracker` commands, `python -m jobtracker`, Python imports under `jobtracker`, and `server.py` remain supported. Legacy Python imports resolve to the same implementation modules, including shared settings and state. MCP tool names and arguments are unaffected by the branding change.
+
+New configuration uses `jobmailgate.json` and `JOBMAILGATE_*` environment variables. Legacy `job-status.json` files, `JOB_STATUS_*` variables and existing `job-status-mcp` data directories are still honored. Existing tokens, document bindings, source identity hashes, databases, application IDs and journals are retained. See [setup](setup.md) for precedence. A repository folder rename does not update absolute paths in external client configurations; point new setups at `jobmailgate-mcp` and preserve explicit workbook/state paths in existing installations.
+
 ## Before upgrading
 
 1. Stop old MCP and review processes so two application versions do not use the same state concurrently.
 2. Back up your current state, log and authentication directories. Keep the existing configuration and source identity.
 3. Install the new checkout. Decide whether the client should use default v2 or explicit `serve --api-version v1`.
-4. For a dry run, copy your database using SQLite's backup API into a separate directory and set `JOB_STATUS_STATE` to that copy. Do not copy a live database file without its WAL context using a plain filesystem copy.
+4. For a dry run, copy your database using SQLite's backup API into a separate directory and set `JOBMAILGATE_STATE` to that copy. Do not copy a live database file without its WAL context using a plain filesystem copy.
 5. Run the offline checks and `sheets-verify` against a disposable copy before using the upgraded server for production changes.
 
 ## Automatic database upgrade

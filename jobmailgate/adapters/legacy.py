@@ -1,0 +1,172 @@
+"""Compatibility interpreter for existing proposals; never silently restages them."""
+
+import json
+import os
+import shutil
+import uuid
+from datetime import datetime
+from typing import Any
+
+from openpyxl import load_workbook
+
+from jobmailgate import config, store, workbook
+from jobmailgate.application.proposals import CASE_HEADERS, STAGE_HEADERS, safe, validate
+
+
+def create(job_id: str, payload: Any) -> str:
+    job = validate(job_id, payload)
+    proposal_id = uuid.uuid4().hex
+    snapshot = None
+    if config.BACKEND == "sheets":
+        from jobmailgate import sheets
+
+        snapshot = sheets.snapshot()
+        sheets.prepare(snapshot, job, payload)  # validate the full intended write before staging
+        digest = sheets.digest(snapshot)
+    else:
+        digest = workbook.fingerprint()
+    with store.connection(write=True) as con:
+        con.execute(
+            "INSERT INTO proposals VALUES(?,?,?,?,?,?)",
+            (
+                proposal_id,
+                job_id,
+                json.dumps(payload, ensure_ascii=False),
+                digest,
+                "pending",
+                store.now(),
+            ),
+        )
+        if snapshot is not None:
+            con.execute(
+                "INSERT INTO document_proposals(proposal_id,document_id,snapshot,trace_id) VALUES(?,?,?,?)",
+                (
+                    proposal_id,
+                    config.SPREADSHEET_ID,
+                    json.dumps(snapshot, ensure_ascii=False),
+                    store.TRACE_ID.get(),
+                ),
+            )
+    store.audit("proposal_created", job_id=job_id, proposal_id=proposal_id, proposal=payload)
+    return proposal_id
+
+
+def sheet_with_headers(wb: Any, name: Any, headers: Any) -> Any:
+    if name in wb:
+        ws = wb[name]
+        found = [ws.cell(1, i + 1).value for i in range(len(headers))]
+        if found != headers:
+            raise ValueError(f"Existing sheet {name} has incompatible headers; no changes made.")
+    else:
+        ws = wb.create_sheet(name)
+        ws.append(headers)
+        ws.freeze_panes = "A2"
+        ws.auto_filter.ref = "A1:H1"
+        for column in ("A", "B", "C", "D", "E", "F", "G", "H"):
+            ws.column_dimensions[column].width = 25
+    return ws
+
+
+def apply(proposal_id: str) -> Any:
+    with store.connection() as con:
+        modern = con.execute(
+            "SELECT 1 FROM proposal_context WHERE proposal_id=? AND version=2", (proposal_id,)
+        ).fetchone()
+    if modern:
+        from jobmailgate import batch
+
+        result = batch.apply_changes([proposal_id])["results"][0]
+        if result["state"] != "applied":
+            raise ValueError(result.get("error", "Proposal was not applied."))
+        return str(config.STATE)
+    if config.BACKEND == "sheets":
+        from jobmailgate import sheets
+
+        return sheets.apply(proposal_id)
+    with store.connection() as con:
+        row = con.execute(
+            "SELECT * FROM proposals WHERE id=? AND state='pending'", (proposal_id,)
+        ).fetchone()
+    if not row:
+        raise ValueError("Proposal does not exist or is no longer pending.")
+    payload = json.loads(row["body"])
+    job = validate(row["job_id"], payload)
+    if workbook.fingerprint() != row["workbook_hash"]:
+        raise ValueError("Workbook changed since proposal; create a new proposal.")
+    if config.WORKBOOK.suffix.lower() != ".xlsx":
+        raise ValueError("Only .xlsx workbooks are supported.")
+    wb = load_workbook(config.WORKBOOK)
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
+    backup = config.WORKBOOK.with_name(config.WORKBOOK.stem + "." + timestamp + ".backup.xlsx")
+    temporary = config.WORKBOOK.with_name(
+        config.WORKBOOK.stem + "." + uuid.uuid4().hex + ".tmp.xlsx"
+    )
+    try:
+        sheet = wb.worksheets[0]
+        actual = [str(sheet.cell(job["row"], n).value or "").strip() for n in (1, 2, 3)]
+        if actual != [job["company"], job["title"], job["url"]]:
+            raise ValueError("Job row changed since proposal.")
+        # Empty job_status means no change; this protects unrelated existing statuses.
+        if payload.get("job_status"):
+            sheet.cell(job["row"], 4).value = safe(payload["job_status"])
+        case_sheet = sheet_with_headers(wb, "Prijave", CASE_HEADERS)
+        proposed_ids = {item["id"] for item in payload["cases"]}
+        for ws in [case_sheet] + [
+            s for s in wb.worksheets if s.title.startswith("Faza ") and s.title[5:].isdigit()
+        ]:
+            expected = CASE_HEADERS if ws == case_sheet else STAGE_HEADERS
+            if [ws.cell(1, i + 1).value for i in range(len(expected))] != expected:
+                raise ValueError(f"Incompatible sheet {ws.title}.")
+            for r in range(ws.max_row, 1, -1):
+                if ws.cell(r, 1).value in proposed_ids:
+                    ws.delete_rows(r)
+        for item in payload["cases"]:
+            case_sheet.append(
+                [
+                    safe(x)
+                    for x in [
+                        item["id"],
+                        job["id"],
+                        job["company"],
+                        job["title"],
+                        item.get("applied_date"),
+                        item.get("status"),
+                        ", ".join(item.get("sources", [])),
+                        item.get("note"),
+                    ]
+                ]
+            )
+            for stage in item.get("stages", []):
+                ws = sheet_with_headers(wb, "Faza " + str(stage["number"]), STAGE_HEADERS)
+                ws.append(
+                    [
+                        safe(x)
+                        for x in [
+                            item["id"],
+                            job["id"],
+                            job["company"],
+                            job["title"],
+                            stage.get("assigned_date"),
+                            stage.get("description"),
+                            ", ".join(stage.get("sources", [])),
+                            stage.get("note"),
+                        ]
+                    ]
+                )
+        wb.save(temporary)
+        # Detect edits made while the temporary copy was being prepared.
+        if workbook.fingerprint() != row["workbook_hash"]:
+            raise ValueError("Workbook changed during preparation; no changes made.")
+        shutil.copy2(config.WORKBOOK, backup)
+        os.replace(temporary, config.WORKBOOK)
+        with store.connection(write=True) as con:
+            con.execute(
+                "UPDATE proposals SET state='applied' WHERE id=? AND state='pending'",
+                (proposal_id,),
+            )
+        store.audit("proposal_applied", proposal_id=proposal_id, backup=str(backup))
+        return str(backup)
+    finally:
+        wb.close()
+        if temporary.exists():
+            temporary.unlink()

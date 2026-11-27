@@ -30,7 +30,7 @@ Do not commit personal configuration, source spreadsheets, authorization files, 
 
 ## Following a request through the code
 
-For a concrete example, follow `propose_changes` in `jobtracker/entrypoints/mcp.py`.
+For a concrete example, follow `propose_changes` in `jobmailgate/entrypoints/mcp.py`.
 The v2 tool accepts the `Proposal` model from `domain/models.py`, then calls
 `application/writes.py:create`. That service checks the proposal with
 `application/proposals.py:validate`, asks the selected backend to prepare its conflict
@@ -65,8 +65,10 @@ assert both the returned result and any durable state or provider calls. The fix
 use temporary files and fake APIs; no Google login, real spreadsheet, or personal data
 is needed. Run the full checks above before committing.
 
-The root-level modules such as `jobtracker.batch`, `jobtracker.runs`, and
-`jobtracker.store` are compatibility aliases. They replace their module entry using
+The root-level modules such as `jobmailgate.batch`, `jobmailgate.runs`, and
+`jobmailgate.store` are compatibility aliases. They replace their module entry using
 `sys.modules`, so patches through an old import affect the implementation module too.
 When navigating or adding code, open the corresponding `application/` or `adapters/`
 module instead of editing the alias. Keep the aliases for existing integrations.
+
+The former `jobtracker` package is a compatibility shim. Its import hook redirects legacy module names to the same `jobmailgate` module objects, so settings and repository state are not duplicated. All new implementation belongs in `jobmailgate`. `tests/test_branding.py` covers naming compatibility, and the installed-wheel smoke check exercises both old and new launchers.

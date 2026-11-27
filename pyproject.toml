@@ -1,10 +1,10 @@
 [project]
-name = "job-application-tracker-mcp"
+name = "jobmailgate-mcp"
 version = "0.2.0"
-description = "Local Gmail job application MCP server with scoped search and validated batch updates"
+description = "Give your agent the email context it needs to track job applications, through searches scoped to your job catalog."
 readme = "README.md"
 license = "MIT"
-authors = [{name = "Job Application Tracker MCP contributors"}]
+authors = [{name = "JobMailGate MCP contributors"}]
 requires-python = ">=3.13"
 dependencies = [
     "filelock>=3.20,<4",
@@ -30,17 +30,18 @@ dev = [
 ]
 
 [project.scripts]
-jobtracker = "jobtracker.__main__:main"
+jobmailgate = "jobmailgate.__main__:main"
+jobtracker = "jobmailgate.__main__:main"
 
 [build-system]
 requires = ["hatchling>=1.27,<2"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["jobtracker"]
+packages = ["jobmailgate", "jobtracker"]
 
 [tool.hatch.build.targets.sdist]
-include = ["jobtracker/", "tests/", "scripts/", ".github/", "docs/", "README.md", "CONTRIBUTING.md", "CHANGELOG.md", "LICENSE", "pyproject.toml", "uv.lock", "job-status.example.json", "server.py"]
+include = ["jobmailgate/", "jobtracker/", "tests/", "scripts/", ".github/", "docs/", "README.md", "CONTRIBUTING.md", "CHANGELOG.md", "LICENSE", "pyproject.toml", "uv.lock", "jobmailgate.example.json", "server.py"]
 exclude = ["**/__pycache__", "**/*.sqlite3", "**/token*.json", "**/*.xlsx"]
 
 [tool.ruff]
@@ -52,7 +53,7 @@ select = ["E4", "E7", "E9", "F", "I"]
 
 [tool.coverage.run]
 branch = true
-source = ["jobtracker"]
+source = ["jobmailgate"]
 
 [tool.coverage.report]
 fail_under = 84
@@ -63,4 +64,4 @@ skip_empty = true
 python_version = "3.13"
 strict = true
 ignore_missing_imports = true
-files = ["jobtracker", "tests/typecheck_contracts.py"]
+files = ["jobmailgate", "jobtracker", "tests/typecheck_contracts.py"]

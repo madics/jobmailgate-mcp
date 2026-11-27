@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 class CommandLine(unittest.TestCase):
     def test_help_lists_setup_and_runtime_commands(self):
         result = subprocess.run(
-            [sys.executable, "-m", "jobtracker", "--help"],
+            [sys.executable, "-m", "jobmailgate", "--help"],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -32,7 +32,7 @@ class CommandLine(unittest.TestCase):
             env = dict(os.environ, JOB_STATUS_STATE=directory)
             env.pop("JOB_STATUS_LOG", None)
             result = subprocess.run(
-                [sys.executable, "-c", "from jobtracker import config; print(config.LOG)"],
+                [sys.executable, "-c", "from jobmailgate import config; print(config.LOG)"],
                 cwd=ROOT,
                 env=env,
                 capture_output=True,
@@ -48,7 +48,7 @@ class CommandLine(unittest.TestCase):
                 env = dict(os.environ, JOB_STATUS_STATE=directory, JOB_STATUS_AUTH=directory)
                 params = StdioServerParameters(
                     command=sys.executable,
-                    args=["-m", "jobtracker", "serve"],
+                    args=["-m", "jobmailgate", "serve"],
                     cwd=str(ROOT),
                     env=env,
                 )

@@ -5,7 +5,7 @@ from helpers.gmail import AgentFixture
 from helpers.gmail import FakeRequest as FakeRequest
 from helpers.gmail import FakeUsers as FakeUsers
 
-from jobtracker import agent_flow, gmail, proposals, store, ui
+from jobmailgate import agent_flow, gmail, proposals, store, ui
 
 
 class AgentFlow(AgentFixture, unittest.TestCase):

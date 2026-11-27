@@ -3,8 +3,8 @@ import unittest
 from helpers.gmail import AgentFixture
 from helpers.sheets import SheetsFixture
 
-from jobtracker import batch, workbook
-from jobtracker.adapters.backends import backend
+from jobmailgate import batch, workbook
+from jobmailgate.adapters.backends import backend
 
 
 class BackendContract:

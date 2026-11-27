@@ -2,8 +2,8 @@
 
 from typing import assert_type
 
-from jobtracker.application import catalog, evidence, proposals
-from jobtracker.domain.records import (
+from jobmailgate.application import catalog, evidence, proposals
+from jobmailgate.domain.records import (
     ActiveCatalogRow,
     AnalysisFactsInput,
     CatalogRow,

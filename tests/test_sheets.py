@@ -22,7 +22,7 @@ from helpers.sheets import cell as cell
 from helpers.sheets import document as document
 from httplib2 import Response
 
-from jobtracker import config, proposals, sheets, sheets_auth, store, workbook
+from jobmailgate import config, proposals, sheets, sheets_auth, store, workbook
 
 
 class SheetsWorkflow(SheetsFixture, unittest.TestCase):
@@ -295,7 +295,7 @@ class SheetsWorkflow(SheetsFixture, unittest.TestCase):
         self.assertEqual(self.api.batches, [])
 
     def test_uncertain_write_can_be_closed_only_through_guarded_human_review(self):
-        from jobtracker import ui
+        from jobmailgate import ui
 
         pid = proposals.create(self.job["id"], self.payload)
         with store.connection(write=True) as con:
@@ -512,7 +512,7 @@ class SheetsWorkflow(SheetsFixture, unittest.TestCase):
         self.assertEqual(sheets.binding()["sheet_id"], 7)
 
     def test_live_verifier_writes_only_its_copy_and_keeps_source_binding(self):
-        from jobtracker import sheets_verify
+        from jobmailgate import sheets_verify
 
         original_state = config.STATE
         original = copy.deepcopy(self.api.data)

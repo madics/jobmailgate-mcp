@@ -5,7 +5,7 @@ from unittest.mock import patch
 from helpers.gmail import AgentFixture, FakeRequest
 from openpyxl import load_workbook
 
-from jobtracker import agent_flow, batch, config, mail_cache, matching, runs, store, ui, workbook
+from jobmailgate import agent_flow, batch, config, mail_cache, matching, runs, store, ui, workbook
 
 
 class DiscoveryRuns(AgentFixture, unittest.TestCase):

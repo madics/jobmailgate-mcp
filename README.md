@@ -1,4 +1,6 @@
-# Job Application Tracker MCP
+# JobMailGate MCP
+
+Give your agent the email context it needs to track job applications, through searches scoped to your job catalog.
 
 A local MCP server that connects a job catalog in Google Sheets or Excel to relevant Gmail correspondence. Your coding agent interprets messages, separates application attempts, and records statuses, application dates and selection phases with evidence.
 
@@ -18,10 +20,10 @@ Clone this repository, open a terminal in it, then run:
 ```powershell
 uv sync --locked
 uv tool install . --python 3.13
-jobtracker --help
+jobmailgate --help
 ```
 
-If `jobtracker` is not found, run `uv tool update-shell`, reopen the terminal and try again. Every command also works as `uv run python -m jobtracker` from the checkout.
+If `jobmailgate` is not found, run `uv tool update-shell`, reopen the terminal and try again. Every command also works as `uv run python -m jobmailgate` from the checkout.
 
 ## Configure and authorize
 
@@ -32,16 +34,16 @@ Follow the [complete setup guide](docs/setup.md) to create your Cloud project, e
 After setup, your MCP client starts the server using:
 
 ```text
-jobtracker --config C:/private/job-status.json serve --api-version v2
+jobmailgate --config C:/private/jobmailgate.json serve --api-version v2
 ```
 
 Use an absolute configuration path. For clients that launch from a checkout:
 
 ```text
-uv run --project C:/tools/job-application-tracker-mcp python -m jobtracker --config C:/private/job-status.json serve --api-version v2
+uv run --project C:/tools/jobmailgate-mcp python -m jobmailgate --config C:/private/jobmailgate.json serve --api-version v2
 ```
 
-Configure the executable and each argument separately in your MCP client. `uv`, `jobtracker` and the configuration file must be accessible to that client process. OAuth authorization is a one-time interactive setup, not something the agent repeats on every tool call.
+Configure the executable and each argument separately in your MCP client. `uv`, `jobmailgate` and the configuration file must be accessible to that client process. OAuth authorization is a one-time interactive setup, not something the agent repeats on every tool call.
 
 ## First use
 
@@ -63,12 +65,14 @@ For recovery without contacting Gmail, use `search_jobs(mode="cached")` and `rea
 
 ## Updating from 0.1
 
+The project is now **JobMailGate MCP** (`jobmailgate-mcp`). The new command and Python module are `jobmailgate`. Existing `jobtracker` launchers, `server.py`, `JOB_STATUS_*` variables and `job-status.json` files remain supported. Existing authentication and state directories are reused. See [naming compatibility](docs/migration.md#jobmailgate-naming).
+
 **0.2 defaults to MCP v2.** V2 uses structured `proposal` and `facts` objects, renames the proposal tool to `propose_changes`, and adds `get_run_status`.
 
 Existing clients can keep the original interface during the entire 0.2.x series:
 
 ```text
-jobtracker --config C:/private/job-status.json serve --api-version v1
+jobmailgate --config C:/private/jobmailgate.json serve --api-version v1
 ```
 
 Keep your existing configuration, tokens and state directory. The database is backed up and migrated at startup. See [migration and recovery](docs/migration.md) before upgrading a live installation. Pending legacy proposals retain their original checks.
@@ -95,7 +99,7 @@ uv run coverage report
 uv build --no-build-isolation
 ```
 
-Offline tests use synthetic accounts and spreadsheet doubles. `jobtracker sheets-verify` is an explicit live check: it creates and modifies a separate copy and verifies that the source is unchanged. It never performs the test writes on the active document.
+Offline tests use synthetic accounts and spreadsheet doubles. `jobmailgate sheets-verify` is an explicit live check: it creates and modifies a separate copy and verifies that the source is unchanged. It never performs the test writes on the active document.
 
 Private configuration, spreadsheets, credentials, databases and execution logs do not belong in Git or release artifacts. The default audit may contain complete email contents; see the architecture guide for local storage and retention.
 

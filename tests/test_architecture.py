@@ -6,13 +6,13 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from jobtracker.runtime import create_application
-from jobtracker.settings import Settings
+from jobmailgate.runtime import create_application
+from jobmailgate.settings import Settings
 
 
 class Architecture(unittest.TestCase):
     def test_injected_provider_and_clock_are_used(self):
-        from jobtracker import clients, store
+        from jobmailgate import clients, store
 
         with tempfile.TemporaryDirectory() as directory:
             settings = Settings.load(environ={"LOCALAPPDATA": directory}, cwd=Path(directory))
@@ -28,14 +28,14 @@ class Architecture(unittest.TestCase):
                 self.assertEqual(store.now(), now.isoformat())
 
     def test_domain_has_no_provider_or_storage_imports(self):
-        root = Path(__file__).resolve().parents[1] / "jobtracker"
+        root = Path(__file__).resolve().parents[1] / "jobmailgate"
         forbidden = (
             "sqlite3",
             "flask",
             "openpyxl",
             "google",
-            "jobtracker.adapters",
-            "jobtracker.application",
+            "jobmailgate.adapters",
+            "jobmailgate.application",
         )
         for path in (root / "domain").glob("*.py"):
             tree = ast.parse(path.read_text(encoding="utf-8"))
@@ -44,7 +44,7 @@ class Architecture(unittest.TestCase):
                     self.assertFalse((node.module or "").startswith(forbidden), path)
 
     def test_entrypoints_have_no_sql_or_database_connections(self):
-        root = Path(__file__).resolve().parents[1] / "jobtracker" / "entrypoints"
+        root = Path(__file__).resolve().parents[1] / "jobmailgate" / "entrypoints"
         for path in root.glob("*.py"):
             text = path.read_text(encoding="utf-8")
             self.assertNotIn("store.connection(", text, path)
@@ -55,18 +55,18 @@ class Architecture(unittest.TestCase):
                     )
 
     def test_application_services_do_not_open_connections_or_import_sql(self):
-        root = Path(__file__).resolve().parents[1] / "jobtracker" / "application"
+        root = Path(__file__).resolve().parents[1] / "jobmailgate" / "application"
         for path in root.glob("*.py"):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
-                if isinstance(node, ast.ImportFrom) and node.module == "jobtracker.adapters":
+                if isinstance(node, ast.ImportFrom) and node.module == "jobmailgate.adapters":
                     self.assertNotIn("sql", {alias.name for alias in node.names}, path)
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
                     if isinstance(node.func.value, ast.Name) and node.func.value.id == "store":
                         self.assertNotEqual(node.func.attr, "connection", path)
 
     def test_excel_does_not_import_sheets(self):
-        root = Path(__file__).resolve().parents[1] / "jobtracker" / "adapters"
+        root = Path(__file__).resolve().parents[1] / "jobmailgate" / "adapters"
         for path in root.glob("excel*.py"):
             tree = ast.parse(path.read_text(encoding="utf-8"))
             for node in ast.walk(tree):
@@ -80,7 +80,7 @@ class Architecture(unittest.TestCase):
                 settings.backend = "sheets"
             now = datetime(2026, 1, 1, tzinfo=timezone.utc)
             app = create_application(settings, clock=lambda: now)
-            from jobtracker import config
+            from jobmailgate import config
 
             with app.scope():
                 self.assertEqual(config.STATE, settings.state)

@@ -10,6 +10,7 @@ dist/
 build/
 *.egg-info/
 .job-status/
+.jobmailgate/
 credentials.json
 token.json
 sheets-token.json
@@ -21,6 +22,7 @@ sheets-pending-*.json
 
 # Personal workspace settings and source data
 /job-status.json
+/jobmailgate.json
 /1- Job search.xlsx
 
 /wheel-env/

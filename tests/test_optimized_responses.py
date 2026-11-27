@@ -7,7 +7,7 @@ from unittest.mock import patch
 from openpyxl import Workbook
 
 import server
-from jobtracker import agent_flow, catalog, config, gmail, presentation
+from jobmailgate import agent_flow, catalog, config, gmail, presentation
 
 
 class OptimizedResponses(unittest.TestCase):
@@ -101,7 +101,7 @@ class OptimizedResponses(unittest.TestCase):
             }
             for number in range(150)
         ]
-        with patch("jobtracker.catalog.workbook.refresh", return_value=(jobs, jobs)):
+        with patch("jobmailgate.catalog.workbook.refresh", return_value=(jobs, jobs)):
             result = catalog.list_jobs()
             self.assertEqual(len(result["jobs"]), 50)
             self.assertEqual(result["next_offset"], 50)
@@ -113,7 +113,7 @@ class OptimizedResponses(unittest.TestCase):
 
     def test_bad_filters_are_rejected_before_reading_workbook(self):
         with patch(
-            "jobtracker.catalog.workbook.refresh", side_effect=AssertionError("must not read")
+            "jobmailgate.catalog.workbook.refresh", side_effect=AssertionError("must not read")
         ):
             for arguments in (
                 {"companies": []},

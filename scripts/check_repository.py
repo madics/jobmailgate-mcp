@@ -21,7 +21,7 @@ def check_wheel(path: Path) -> None:
     with zipfile.ZipFile(path) as wheel:
         names = wheel.namelist()
         for name in names:
-            if not (name.startswith("jobtracker/") or ".dist-info/" in name):
+            if not (name.startswith(("jobmailgate/", "jobtracker/")) or ".dist-info/" in name):
                 raise ValueError(f"Unexpected wheel member: {name}")
             if name.endswith((".json", ".jsonl", ".sqlite3", ".xlsx", ".pyc")):
                 raise ValueError(f"Private data or cache in wheel: {name}")
