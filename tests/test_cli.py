@@ -40,7 +40,7 @@ class CommandLine(unittest.TestCase):
                 timeout=15,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(Path(result.stdout.strip()), Path(directory) / "logs")
+            self.assertEqual(Path(result.stdout.strip()), Path(directory).resolve() / "logs")
 
     def test_module_serve_discovers_tools_without_google_authorization(self):
         async def exercise():

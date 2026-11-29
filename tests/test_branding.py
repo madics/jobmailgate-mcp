@@ -43,7 +43,7 @@ class NamingCompatibility(unittest.TestCase):
 
     def test_new_install_uses_branded_paths(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             (root / "jobmailgate.json").write_text('{"backend":"sheets","spreadsheet_id":"demo"}')
             settings = Settings.load(environ={"LOCALAPPDATA": directory}, cwd=root)
             self.assertEqual(settings.spreadsheet_id, "demo")
@@ -52,7 +52,7 @@ class NamingCompatibility(unittest.TestCase):
 
     def test_legacy_paths_and_source_identity_are_preserved(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             legacy = root / "job-status-mcp"
             legacy.mkdir()
             (legacy / "config.json").write_text('{"backend":"sheets","spreadsheet_id":"demo"}')
@@ -64,7 +64,7 @@ class NamingCompatibility(unittest.TestCase):
 
     def test_canonical_environment_overrides_legacy_environment(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             settings = Settings.load(
                 environ={
                     "LOCALAPPDATA": directory,
@@ -80,7 +80,7 @@ class NamingCompatibility(unittest.TestCase):
 
     def test_legacy_config_file_and_environment_still_work(self):
         with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
+            root = Path(directory).resolve()
             (root / "job-status.json").write_text('{"backend":"sheets","spreadsheet_id":"demo"}')
             settings = Settings.load(
                 environ={"LOCALAPPDATA": directory, "JOB_STATUS_START_DATE": "2026-01-01"},
