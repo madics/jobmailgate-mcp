@@ -1,57 +1,134 @@
-# JobMailGate MCP
+<p align="center">
+  <img src="docs/assets/jobmailgate-banner.png" alt="JobMailGate MCP: email context scoped to your job catalog" width="100%">
+</p>
 
-Give your agent the email context it needs to track job applications, through searches scoped to your job catalog.
+<p align="center">
+  <strong>Give your agent the email context it needs to track job applications, through searches scoped to your job catalog.</strong>
+</p>
 
-A local MCP server that connects a job catalog in Google Sheets or Excel to relevant Gmail correspondence. Your coding agent interprets messages, separates application attempts, and records statuses, application dates and selection phases with evidence.
+<p align="center">
+  <a href="https://github.com/madics/jobmailgate-mcp/actions/workflows/checks.yml"><img src="https://github.com/madics/jobmailgate-mcp/actions/workflows/checks.yml/badge.svg?branch=main" alt="CI checks"></a>
+  <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.13%20%7C%203.14-22d3ee?style=flat-square&amp;labelColor=0b1220" alt="Python 3.13 and 3.14"></a>
+  <a href="docs/tools.md"><img src="https://img.shields.io/badge/MCP-v2-a3e635?style=flat-square&amp;labelColor=0b1220" alt="MCP v2"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22d3ee?style=flat-square&amp;labelColor=0b1220" alt="MIT license"></a>
+</p>
 
-The server does not call a language model or run a periodic worker. Gmail access is read-only. Validated spreadsheet changes are applied without a second confirmation dialog.
+<p align="center">
+  <a href="#why-jobmailgate">Why JobMailGate</a> &middot;
+  <a href="#how-it-works">How it works</a> &middot;
+  <a href="#quick-start">Quick start</a> &middot;
+  <a href="#documentation">Documentation</a> &middot;
+  <a href="CONTRIBUTING.md">Contribute</a>
+</p>
 
-## What you need
+---
 
-- Python 3.13 or 3.14 and [uv](https://docs.astral.sh/uv/getting-started/installation/).
-- A Gmail account and your own Google Cloud OAuth desktop application.
-- A Google Sheets document you can edit, or a local `.xlsx` workbook.
-- An MCP client that can start a local stdio server.
+## Why JobMailGate
 
-## Install
+Your job search lives across a spreadsheet and recruitment emails. JobMailGate gives your coding agent a focused interface to connect them: discover correspondence, separate application attempts, and record statuses, dates, and interview stages with sources.
 
-Clone this repository, open a terminal in it, then run:
+**Your catalog sets the search scope. Your agent interprets the evidence. JobMailGate validates the writes.**
 
-```powershell
-uv sync --locked
+<table>
+<tr>
+<td width="50%" valign="top">
+<h3>Search with boundaries</h3>
+<p>The agent chooses jobs from your catalog. The server generates Gmail header queries and checks which message IDs can be read.</p>
+</td>
+<td width="50%" valign="top">
+<h3>Keep every application distinct</h3>
+<p>Track separate attempts for the same role, application dates, numbered selection phases, and the source messages behind each update.</p>
+</td>
+</tr>
+<tr>
+<td width="50%" valign="top">
+<h3>Update the table you use</h3>
+<p>Use Google Sheets or Excel. Targeted writes preserve formatting, check for conflicting edits, and journal uncertain outcomes for recovery.</p>
+</td>
+<td width="50%" valign="top">
+<h3>Pick up where you left off</h3>
+<p>Saved runs distinguish reading from completed analysis. Reuse cached messages, resume unfinished work, and inspect execution traces.</p>
+</td>
+</tr>
+</table>
+
+## How it works
+
+```mermaid
+flowchart LR
+    Catalog["Job catalog<br/>Google Sheets / Excel"] -->|Search scope| Gate["JobMailGate MCP"]
+    Agent["Your coding agent"] <-->|MCP tools| Gate
+    Gate <-->|Headers and scoped reads| Gmail["Gmail<br/>read-only"]
+    Gate -->|Validated updates| Catalog
+    classDef source fill:#0b1220,stroke:#64748b,color:#f1f5f9
+    classDef gateway fill:#10313b,stroke:#22d3ee,color:#f1f5f9,stroke-width:2px
+    class Catalog,Agent,Gmail source
+    class Gate gateway
+```
+
+1. **Select jobs** from the current catalog and discover candidate headers.
+2. **Read selected candidates** and connect messages to the correct role and application attempt.
+3. **Prepare and apply updates** with dates, sources, notes, and selection phases.
+4. **Complete the analysis** after the facts are saved, so the next run can focus on unfinished work.
+
+JobMailGate runs locally as a stdio MCP server. Your MCP client supplies the agent. The server does not call a language model or schedule periodic updates.
+
+## Quick start
+
+You need **Python 3.13 or 3.14**, [uv](https://docs.astral.sh/uv/getting-started/installation/), and an MCP client that can launch a local stdio server.
+
+### 1. Install
+
+```sh
+git clone https://github.com/madics/jobmailgate-mcp.git
+cd jobmailgate-mcp
 uv tool install . --python 3.13
 jobmailgate --help
 ```
 
-If `jobmailgate` is not found, run `uv tool update-shell`, reopen the terminal and try again. Every command also works as `uv run python -m jobmailgate` from the checkout.
+If the command is not on your PATH, run `uv tool update-shell` and reopen your terminal.
 
-## Configure and authorize
+### 2. Connect Gmail and your catalog
 
-Google requires you to configure an OAuth application before it can grant local software access. Gmail and Sheets use **separate tokens**. The Sheets flow grants `drive.file` access to the selected document, not general Drive browsing.
+Google requires a one-time OAuth setup using your own Cloud project. Gmail uses read-only access; Google Sheets has a separate token and a fixed document selection. Excel remains available as a local backend.
 
-Follow the [complete setup guide](docs/setup.md) to create your Cloud project, enable the APIs, register your account as a test user, configure the document and authorize access. Do not skip those steps or make the sheet public.
+**Follow the [complete setup guide](docs/setup.md)** for configuration, API enablement, authorization, and a disposable-copy verification. The guide explains each Google step before you run it.
 
-After setup, your MCP client starts the server using:
+### 3. Add the server to your MCP client
+
+After setup, use this executable and argument sequence in your client's MCP configuration:
 
 ```text
 jobmailgate --config C:/private/jobmailgate.json serve --api-version v2
 ```
 
-Use an absolute configuration path. For clients that launch from a checkout:
+Use an absolute path to your private configuration file and adapt the path to your system. Client configuration formats differ; see [MCP registration](docs/setup.md#6-register-the-mcp-server).
+
+<details>
+<summary>Launching from a checkout or upgrading an existing setup</summary>
+
+From a checkout, every command also works as `uv run python -m jobmailgate`. A client can launch it with:
 
 ```text
 uv run --project C:/tools/jobmailgate-mcp python -m jobmailgate --config C:/private/jobmailgate.json serve --api-version v2
 ```
 
-Configure the executable and each argument separately in your MCP client. `uv`, `jobmailgate` and the configuration file must be accessible to that client process. OAuth authorization is a one-time interactive setup, not something the agent repeats on every tool call.
+Existing `jobtracker` launchers, `server.py`, `JOB_STATUS_*` variables, and `job-status.json` files remain supported. Existing authentication and state directories are reused. MCP v1 remains available throughout 0.2.x with `serve --api-version v1`.
 
-## First use
+Read [migration and recovery](docs/migration.md) before upgrading a live installation.
 
-Ask your agent:
+</details>
 
-> Use the job tracker MCP to check jobs whose status is `3 Cekam`. Read candidate headers first, inspect relevant messages, preserve separate application attempts, save dates and sources even when the status stays unchanged, and apply validated changes. Do not apply an age-based rejection rule unless I request it.
+## Try it with your agent
 
-The usual workflow is:
+> Use JobMailGate to check the jobs marked `3 Cekam`. Review candidate headers, read relevant messages, and update applications, dates, and interview stages with sources. Save new evidence even when the status is unchanged. Apply age-based rejection only if I explicitly request it.
+
+`3 Cekam` is an example status label. Use the exact labels in your catalog; the server keeps them as text.
+
+Validated writes apply without a second confirmation dialog. The optional local review UI is available for inspection and manual corrections.
+
+<details>
+<summary>The tool sequence behind that request</summary>
 
 ```text
 list_jobs -> search_jobs -> list_header_candidates -> read_candidate_messages
@@ -59,48 +136,61 @@ list_jobs -> search_jobs -> list_header_candidates -> read_candidate_messages
           -> complete_job_analysis
 ```
 
-Pass the returned `run_id` through the workflow. Reading a message does not finish its analysis. Completion verifies that the reported facts are actually saved. Unknown dates stay empty with an explanation.
+Pass the returned `run_id` through the workflow. Reading a message does not finish its analysis. Completion checks that the reported facts are saved; unknown dates remain empty with an explanation.
 
-For recovery without contacting Gmail, use `search_jobs(mode="cached")` and `read_candidate_messages(cache_only=true)`. Missing cached bodies fail explicitly rather than fetching silently.
+For recovery without Gmail calls, use `search_jobs(mode="cached")` and `read_candidate_messages(cache_only=true)`. Missing cached bodies fail explicitly.
 
-## Updating from 0.1
+See the [full MCP tool reference](docs/tools.md) for arguments, payloads, limits, and error states.
 
-The project is now **JobMailGate MCP** (`jobmailgate-mcp`). The new command and Python module are `jobmailgate`. Existing `jobtracker` launchers, `server.py`, `JOB_STATUS_*` variables and `job-status.json` files remain supported. Existing authentication and state directories are reused. See [naming compatibility](docs/migration.md#jobmailgate-naming).
+</details>
 
-**0.2 defaults to MCP v2.** V2 uses structured `proposal` and `facts` objects, renames the proposal tool to `propose_changes`, and adds `get_run_status`.
+## Access and privacy
 
-Existing clients can keep the original interface during the entire 0.2.x series:
+> [!IMPORTANT]
+> The server generates searches from your job catalog and checks access to message IDs. Company matches and previously linked conversations can still include unrelated correspondence. The agent must assess each candidate's relevance.
 
-```text
-jobmailgate --config C:/private/jobmailgate.json serve --api-version v1
-```
+Gmail authorization gives the program mailbox reading capability. The MCP tools enforce the catalog and message scope; they do not provide OS isolation from an agent with independent filesystem access. Local state and audit logs can contain complete emails.
 
-Keep your existing configuration, tokens and state directory. The database is backed up and migrated at startup. See [migration and recovery](docs/migration.md) before upgrading a live installation. Pending legacy proposals retain their original checks.
+Read [architecture and trust boundaries](docs/architecture.md#security-and-local-data) for authorization, local storage, and data retention. Keep personal configuration, credentials, spreadsheets, databases, and logs out of Git.
 
 ## Documentation
 
-- [Setup and configuration](docs/setup.md)
-- [MCP tools and contracts](docs/tools.md)
-- [Architecture and trust boundaries](docs/architecture.md)
-- [Migration and recovery](docs/migration.md)
-- [Troubleshooting](docs/troubleshooting.md)
-- [Contributing and checks](CONTRIBUTING.md)
-- [Changelog](CHANGELOG.md)
+| Guide | Start here when you want to... |
+| --- | --- |
+| [Setup and configuration](docs/setup.md) | Install, configure, authorize, and connect a client |
+| [MCP tools](docs/tools.md) | Inspect tool arguments, results, and workflow contracts |
+| [Architecture](docs/architecture.md) | Understand the layers, access boundaries, and persistence |
+| [Migration and recovery](docs/migration.md) | Upgrade safely or reconcile an uncertain write |
+| [Troubleshooting](docs/troubleshooting.md) | Diagnose setup and runtime problems |
+| [Contributing](CONTRIBUTING.md) | Follow a request through the code and develop offline |
+| [Changelog](CHANGELOG.md) | See what changed between versions |
 
-## Development
+## Contributing
 
-```powershell
+Contributions are welcome. Start with the [contributor guide](CONTRIBUTING.md): it explains code ownership, shared fixtures, and the path from an MCP request to a table update.
+
+<details>
+<summary>Run the development checks</summary>
+
+```sh
 uv sync --locked
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy
 uv run coverage run -m unittest discover -s tests
 uv run coverage report
+uv run python scripts/check_repository.py
 uv build --no-build-isolation
 ```
 
-Offline tests use synthetic accounts and spreadsheet doubles. `jobmailgate sheets-verify` is an explicit live check: it creates and modifies a separate copy and verifies that the source is unchanged. It never performs the test writes on the active document.
+Offline tests use synthetic accounts and fake providers. Live Sheets verification is opt-in: `jobmailgate sheets-verify` creates a separate copy and checks that the source is unchanged.
 
-Private configuration, spreadsheets, credentials, databases and execution logs do not belong in Git or release artifacts. The default audit may contain complete email contents; see the architecture guide for local storage and retention.
+</details>
 
-Licensed under [MIT](LICENSE).
+---
+
+<p align="center">
+  <img src="docs/assets/jobmailgate-mark.svg" width="52" alt="JobMailGate logo"><br>
+  <strong>JobMailGate MCP</strong><br>
+  Open source under the <a href="LICENSE">MIT license</a>.
+</p>

@@ -3,13 +3,28 @@
 import argparse
 import re
 import zipfile
+from html.parser import HTMLParser
 from pathlib import Path
+
+
+class HtmlLinks(HTMLParser):
+    """Collect README assets and navigation written as GitHub-supported HTML."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.targets: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.targets.extend(value for key, value in attrs if key in {"href", "src"} and value)
 
 
 def check_docs(root: Path) -> None:
     for path in [root / "README.md", root / "CONTRIBUTING.md", *(root / "docs").glob("*.md")]:
         text = path.read_text(encoding="utf-8")
-        for target in re.findall(r"\]\(([^)]+)\)", text):
+        html = HtmlLinks()
+        html.feed(text)
+        targets = re.findall(r"\]\(([^)]+)\)", text) + html.targets
+        for target in targets:
             if target.startswith(("https://", "http://", "#", "mailto:")):
                 continue
             target = target.split("#")[0]
