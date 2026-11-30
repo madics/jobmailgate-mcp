@@ -4,7 +4,8 @@ version = "0.2.0"
 description = "Give your agent the email context it needs to track job applications, through searches scoped to your job catalog."
 readme = "README.md"
 license = "MIT"
-authors = [{name = "JobMailGate MCP contributors"}]
+authors = [{name = "Sergej Madić"}]
+maintainers = [{name = "Sergej Madić"}]
 requires-python = ">=3.13"
 dependencies = [
     "filelock>=3.20,<4",

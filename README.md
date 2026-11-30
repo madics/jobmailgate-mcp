@@ -167,6 +167,8 @@ Read [architecture and trust boundaries](docs/architecture.md#security-and-local
 
 ## Contributing
 
+Created and maintained by [Sergej Madić](https://github.com/madics). Thanks to everyone who contributes; see the [project contributors](https://github.com/madics/jobmailgate-mcp/graphs/contributors) and [commit history](https://github.com/madics/jobmailgate-mcp/commits/main/).
+
 Contributions are welcome. Start with the [contributor guide](CONTRIBUTING.md): it explains code ownership, shared fixtures, and the path from an MCP request to a table update.
 
 <details>
