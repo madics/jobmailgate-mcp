@@ -45,18 +45,28 @@ def list_headers(
 
 
 def search(
-    job_id: str, offset: int = 0, limit: int = 50, only_unread: bool = False, _session: Any = None
+    job_id: str,
+    offset: int = 0,
+    limit: int = 50,
+    only_unread: bool = False,
+    _session: Any = None,
+    since_ms: int | None = None,
 ) -> dict[str, Any]:
     _page(offset, limit)
     if not isinstance(only_unread, bool):
         raise ValueError("only_unread must be a boolean")
     entries, _ = workbook.refresh()
     with workbook.catalog_scope(entries):
-        return _search_in_catalog(job_id, offset, limit, only_unread, _session)
+        return _search_in_catalog(job_id, offset, limit, only_unread, _session, since_ms)
 
 
 def _search_in_catalog(
-    job_id: str, offset: int = 0, limit: int = 50, only_unread: bool = False, _session: Any = None
+    job_id: str,
+    offset: int = 0,
+    limit: int = 50,
+    only_unread: bool = False,
+    _session: Any = None,
+    since_ms: int | None = None,
 ) -> dict[str, Any]:
     _page(offset, limit)
     if not isinstance(only_unread, bool):
@@ -77,12 +87,13 @@ def _search_in_catalog(
             session["queries"],
             session["threads"],
             cache_metadata=True,
+            since_ms=since_ms,
         )
         found["candidates"] = [
             item for item in found["candidates"] if item["metadata"]["id"] not in rejected
         ]
         assignment_repository.save_discovery(
-            job_id, found["candidates"], config.START_DATE, started
+            job_id, found["candidates"], config.START_DATE, started, partial=since_ms is not None
         )
         new_count = sum(item["metadata"]["id"] not in old for item in found["candidates"])
         for item in found["candidates"]:

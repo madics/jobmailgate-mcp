@@ -53,10 +53,15 @@ def discovery_context(job_id: str) -> tuple[set[str], set[str], list[str]]:
 
 
 def save_discovery(
-    job_id: str, candidates: list[dict[str, Any]], start_date: str, started: str
+    job_id: str,
+    candidates: list[dict[str, Any]],
+    start_date: str,
+    started: str,
+    partial: bool = False,
 ) -> None:
     with store.connection(write=True) as con:
-        con.execute(sql.ASSIGNMENTS__SEARCH_IN_CATALOG_UPDATE, (job_id,))
+        if not partial:
+            con.execute(sql.ASSIGNMENTS__SEARCH_IN_CATALOG_UPDATE, (job_id,))
         for item in candidates:
             meta = item["metadata"]
             con.execute(

@@ -78,12 +78,24 @@ def list_jobs(
 
 @mcp.tool()
 def search_job(
-    job_id: str, offset: int = 0, limit: int = 50, only_unread: bool = False, run_id: str = ""
+    job_id: str,
+    offset: int = 0,
+    limit: int = 50,
+    only_unread: bool = False,
+    run_id: str = "",
+    since: str = "",
+    scan: str = "auto",
 ) -> dict[str, Any]:
     """Search headers for one workbook job; returns candidate metadata, never bodies. With run_id, page that run's analysis candidates without repeating Gmail discovery."""
     if run_id:
+        if since or scan != "auto":
+            raise ValueError("An existing run's time window cannot be changed.")
         return runs.list_headers(run_id, job_id, offset, limit, only_unread)
-    return gmail.search(job_id, offset, limit, only_unread)
+    from jobmailgate.domain.windows import since_millis
+
+    if scan not in ("auto", "full") or (since and scan == "full"):
+        raise ValueError("Invalid scan window.")
+    return agent_flow.search(job_id, offset, limit, only_unread, since_ms=since_millis(since))
 
 
 @mcp.tool()
@@ -321,21 +333,25 @@ def create_server(api_version: str = "v2") -> Any:
         )
 
     @typed_tool(server, "search_jobs", RunSummary)
-    def search_group(job_ids: list[str], mode: str = "updates") -> dict[str, Any]:
+    def search_group(
+        job_ids: list[str], mode: str = "updates", since: str = "", scan: str = "auto"
+    ) -> dict[str, Any]:
         """Discover selected catalog jobs; cached mode never calls Gmail."""
-        return RunSummary.model_validate(runs.search_jobs(job_ids, mode)).model_dump(
+        return RunSummary.model_validate(runs.search_jobs(job_ids, mode, since, scan)).model_dump(
             mode="json", exclude_none=True
         )
 
     @typed_tool(server, "search_all_jobs", CatalogSearch)
-    def search_catalog(mode: str = "updates") -> dict[str, Any]:
+    def search_catalog(
+        mode: str = "updates", since: str = "", scan: str = "auto"
+    ) -> dict[str, Any]:
         """Discover the current catalog. Use get_run_status to inspect an existing run."""
         entries, _ = workbook.refresh()
         if not entries:
             return {"results": []}
         with workbook.catalog_scope(entries):
             return RunSummary.model_validate(
-                runs.search_jobs([entry["id"] for entry in entries], mode)
+                runs.search_jobs([entry["id"] for entry in entries], mode, since, scan)
             ).model_dump(mode="json", exclude_none=True)
 
     @typed_tool(server, "get_run_status", RunSummary)

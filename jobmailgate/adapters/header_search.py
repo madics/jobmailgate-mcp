@@ -6,6 +6,7 @@ from email.utils import getaddresses
 from typing import Any
 
 from jobmailgate import mail_cache, matching, metrics
+from jobmailgate.domain.windows import gmail_after
 
 HEADERS = ["From", "To", "Cc", "Subject", "Date", "Message-ID", "In-Reply-To", "References"]
 
@@ -82,7 +83,7 @@ def company_names(job: Any) -> Any:
     return list(dict.fromkeys(result))
 
 
-def queries(job: Any, start_date: str = "") -> Any:
+def queries(job: Any, start_date: str = "", since_ms: int | None = None) -> Any:
     """Build header-scoped Gmail searches from the workbook, never role-only."""
     company = _phrase(job.get("company", ""))
     role = _phrase(job.get("title", ""))
@@ -90,7 +91,18 @@ def queries(job: Any, start_date: str = "") -> Any:
         raise ValueError("Company name is too short for scoped header discovery.")
     if start_date:
         date.fromisoformat(start_date)
-    suffix = " after:" + start_date.replace("-", "/") if start_date else ""
+    initial_ms = (
+        int(
+            datetime.combine(
+                date.fromisoformat(start_date), datetime.min.time(), timezone.utc
+            ).timestamp()
+            * 1000
+        )
+        if start_date
+        else None
+    )
+    boundary = since_ms if since_ms is not None else initial_ms
+    suffix = " after:" + str(gmail_after(boundary)) if boundary is not None else ""
     result = []
     for name in company_names(job):
         if len(role) >= 3:
@@ -200,9 +212,10 @@ def discover(
     query_cache: Any = None,
     thread_cache: Any = None,
     cache_metadata: bool = False,
+    since_ms: int | None = None,
 ) -> Any:
     """Find candidates using metadata only; callers decide how/when to expose them."""
-    planned = queries(job, start_date)
+    planned = queries(job, start_date, since_ms)
     known = set()
     local_metadata: dict[str, Any] = {}
     candidates = []
@@ -216,9 +229,12 @@ def discover(
             return
         known.add(raw["id"])
         item = metadata(raw)
+        if since_ms is not None:
+            if not item.get("internal_date") or int(item["internal_date"]) < since_ms:
+                return
         if any(label in item["label_ids"] for label in ("DRAFT", "SPAM", "TRASH")):
             return
-        if start_date and item.get("internal_date"):
+        if since_ms is None and start_date and item.get("internal_date"):
             actual = datetime.fromtimestamp(int(item["internal_date"]) / 1000, timezone.utc).date()
             if actual < date.fromisoformat(start_date):
                 return

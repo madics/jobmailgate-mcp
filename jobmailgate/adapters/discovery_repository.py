@@ -61,13 +61,30 @@ class DiscoveryRepository:
             )
 
     def save_candidates(
-        self, run_id: str, job_id: str, mode: str, account: str, version: int
+        self,
+        run_id: str,
+        job_id: str,
+        mode: str,
+        account: str,
+        version: int,
+        since_ms: int | None = None,
     ) -> tuple[list[str], list[str]]:
         with store.connection(write=True) as con:
             rows = con.execute(
                 sql.DISCOVERY_SEARCH_JOBS_SELECT_2, (job_id, mode, account, mode, account, version)
             ).fetchall()
             ids = [r["message_id"] for r in rows]
+            if since_ms is not None:
+                timestamps = {
+                    row["message_id"]: json.loads(row["metadata"]).get("internal_date")
+                    for row in con.execute(
+                        "SELECT message_id,metadata FROM header_candidates WHERE job_id=?",
+                        (job_id,),
+                    )
+                }
+                ids = [
+                    mid for mid in ids if timestamps.get(mid) and int(timestamps[mid]) >= since_ms
+                ]
             if mode == "reconcile":
                 con.executemany(
                     sql.DISCOVERY_SEARCH_JOBS_DELETE, [(job_id, mid, account) for mid in ids]

@@ -25,6 +25,7 @@ from jobmailgate.domain.records import (
     HistoryRow,
     RunJobResult,
 )
+from jobmailgate.domain.windows import since_millis
 
 repository = DiscoveryRepository()
 
@@ -125,8 +126,17 @@ def status(run_id: str) -> DiscoveryResult:
         return cast(DiscoveryResult, saved)
 
 
-def search_jobs(job_ids: list[str], mode: str = "updates") -> DiscoveryResult:
+def search_jobs(
+    job_ids: list[str], mode: str = "updates", since: str = "", scan: str = "auto"
+) -> DiscoveryResult:
     identifiers(job_ids, "job_ids")
+    if (
+        scan not in ("auto", "full")
+        or (since and scan == "full")
+        or (mode == "cached" and scan == "full")
+    ):
+        raise ValueError("Invalid scan window or cached/full combination.")
+    lower_bound = since_millis(since)
     if mode not in ("updates", "reconcile", "cached"):
         raise ValueError("mode must be updates, reconcile or cached.")
     run_id = uuid.uuid4().hex
@@ -152,9 +162,11 @@ def search_jobs(job_ids: list[str], mode: str = "updates") -> DiscoveryResult:
                         count = repository.cached_count(mail_cache.account_key(), jid)
                         found = {"total": count}
                     else:
-                        found = agent_flow.search(jid, limit=100, _session=session)
+                        found = agent_flow.search(
+                            jid, limit=100, _session=session, since_ms=lower_bound
+                        )
                     ids, pending = repository.save_candidates(
-                        run_id, jid, mode, mail_cache.account_key(), analysis.VERSION
+                        run_id, jid, mode, mail_cache.account_key(), analysis.VERSION, lower_bound
                     )
                     results.append(
                         {

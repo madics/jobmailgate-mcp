@@ -14,6 +14,7 @@ F = TypeVar("F", bound=Callable[..., Any])
 
 INPUTS: dict[str, Any] = {
     "mode": Literal["updates", "reconcile", "cached"],
+    "scan": Literal["auto", "full"],
     "outcome": Literal["no_change", "proposal_created", "needs_attention"],
     "offset": Annotated[int, Field(ge=0, description="Zero-based page offset.")],
     "limit": Annotated[int, Field(ge=1, le=100, description="Maximum items returned.")],
