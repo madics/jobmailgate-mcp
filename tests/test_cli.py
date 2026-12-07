@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from mcp import ClientSession, StdioServerParameters
+from mcp import ClientSession, McpError, StdioServerParameters, types
 from mcp.client.stdio import stdio_client
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -62,6 +62,14 @@ class CommandLine(unittest.TestCase):
                         self.assertIn("propose_changes", names)
                         self.assertTrue(
                             {"search_jobs", "complete_job_analysis", "apply_changes"} <= names
+                        )
+                        with self.assertRaises(McpError) as unknown:
+                            await session.call_tool("missing_tool", {})
+                        self.assertEqual(unknown.exception.error.code, types.INVALID_PARAMS)
+                        invalid = await session.call_tool("search_jobs", {"job_ids": []})
+                        self.assertTrue(invalid.isError)
+                        self.assertEqual(
+                            invalid.structuredContent["error"]["code"], "invalid_input"
                         )
 
         asyncio.run(asyncio.wait_for(exercise(), timeout=30))
