@@ -130,6 +130,8 @@ class RunJob(Model):
     job_id: Identifier
     state: RunState
     total_candidates: int | None = None
+    new_candidates: int | None = None
+    carried_unfinished: int | None = None
     analysis_candidates: int | None = None
     pending_proposal_ids: list[str] = Field(default_factory=list)
     error: str | None = None

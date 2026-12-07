@@ -1,10 +1,14 @@
 """Durable discovery and explicit analysis checkpoints, independent of delivery."""
 
+import hashlib
 import json
 import logging
 import uuid
 from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Iterator, ParamSpec, TypeVar, cast
+
+from filelock import FileLock
 
 from jobmailgate import (
     agent_flow,
@@ -18,6 +22,7 @@ from jobmailgate import (
     workbook,
 )
 from jobmailgate.adapters.discovery_repository import DiscoveryRepository
+from jobmailgate.adapters.scan_repository import ScanKey, ScanRepository
 from jobmailgate.domain.records import (
     AnalysisFactsInput,
     CompletionResult,
@@ -28,6 +33,7 @@ from jobmailgate.domain.records import (
 from jobmailgate.domain.windows import since_millis
 
 repository = DiscoveryRepository()
+scans = ScanRepository()
 
 T = TypeVar("T")
 P = ParamSpec("P")
@@ -35,6 +41,26 @@ P = ParamSpec("P")
 
 def source_identity() -> str:
     return config.workspace_id(config.BACKEND, config.WORKBOOK, config.SPREADSHEET_ID)
+
+
+def scan_key(job: Any) -> ScanKey:
+    from jobmailgate import header_search
+
+    definition = json.dumps(header_search.queries(job), ensure_ascii=False, separators=(",", ":"))
+    fingerprint = hashlib.sha256(
+        ("header-v2:" + config.START_DATE + ":" + definition).encode()
+    ).hexdigest()
+    return ScanKey(source_identity(), mail_cache.account_key(), job["id"], fingerprint)
+
+
+def automatic_boundary(key: ScanKey, mode: str, scan: str) -> int | None:
+    if mode == "reconcile" or scan == "full":
+        return None
+    checkpoint = scans.checkpoint(key)
+    if checkpoint is None:
+        return None
+    started = datetime.fromisoformat(str(checkpoint["scan_started_at"]))
+    return int((started.astimezone(timezone.utc) - timedelta(minutes=5)).timestamp() * 1000)
 
 
 def identifiers(values: object, label: str) -> None:
@@ -157,21 +183,58 @@ def search_jobs(
         with workbook.catalog_scope(entries):
             for jid in job_ids:
                 try:
-                    if mode == "cached":
-                        # Previously scoped candidates only; never create a Gmail client.
-                        count = repository.cached_count(mail_cache.account_key(), jid)
-                        found = {"total": count}
-                    else:
-                        found = agent_flow.search(
-                            jid, limit=100, _session=session, since_ms=lower_bound
+                    key = scan_key(by_id[jid])
+                    config.STATE.mkdir(parents=True, exist_ok=True)
+                    lock_name = hashlib.sha256(repr(key).encode()).hexdigest()[:32]
+                    with FileLock(str(config.STATE / ("scan-" + lock_name + ".lock")), timeout=30):
+                        known = scans.candidate_ids(key)
+                        effective = lower_bound
+                        if mode != "cached" and not since:
+                            effective = automatic_boundary(key, mode, scan)
+                        if mode == "cached":
+                            # Previously scoped candidates only; never create a Gmail client.
+                            count = repository.cached_count(mail_cache.account_key(), jid)
+                            found = {"total": count}
+                            allowed = known
+                        else:
+                            started_at = store.now()
+                            found = agent_flow.search(
+                                jid, limit=100, _session=session, since_ms=effective
+                            )
+                            current = scans.discovered_ids(key, str(found["last_successful_scan"]))
+                            allowed = current | known
+                        ids, pending = repository.save_candidates(
+                            run_id,
+                            jid,
+                            mode,
+                            mail_cache.account_key(),
+                            analysis.VERSION,
+                            lower_bound if since else None,
+                            allowed,
                         )
-                    ids, pending = repository.save_candidates(
-                        run_id, jid, mode, mail_cache.account_key(), analysis.VERSION, lower_bound
-                    )
+                        if mode != "cached" and since:
+                            scans.record_candidates(key, current)
+                        if mode != "cached" and not since:
+                            scans.save_success(
+                                key,
+                                scan_started_at=started_at,
+                                lower_bound=(
+                                    datetime.fromtimestamp(
+                                        effective / 1000, timezone.utc
+                                    ).isoformat()
+                                    if effective is not None
+                                    else config.START_DATE or None
+                                ),
+                                candidate_ids=current,
+                            )
                     results.append(
                         {
                             "job_id": jid,
                             "total_candidates": found["total"],
+                            "new_candidates": len(current - known) if mode != "cached" else 0,
+                            "carried_unfinished": len(set(ids) - (current - known))
+                            if mode != "cached"
+                            else len(ids),
                             "analysis_candidates": len(ids),
                             "pending_proposal_ids": pending,
                             "state": "discovered",

@@ -15,6 +15,27 @@ class ScanKey:
 
 
 class ScanRepository:
+    def record_candidates(self, key: ScanKey, candidate_ids: Iterable[str]) -> None:
+        with store.connection(write=True) as con:
+            con.executemany(
+                "INSERT OR IGNORE INTO candidate_provenance VALUES(?,?,?,?,?)",
+                [
+                    (key.source_id, key.account, key.job_id, mid, store.now())
+                    for mid in set(candidate_ids)
+                ],
+            )
+
+    def discovered_ids(self, key: ScanKey, started_at: str) -> set[str]:
+        """Headers persisted by one successful discovery call."""
+        with store.connection() as con:
+            return {
+                row[0]
+                for row in con.execute(
+                    "SELECT message_id FROM header_candidates WHERE job_id=? AND discovered_at=?",
+                    (key.job_id, started_at),
+                )
+            }
+
     def checkpoint(self, key: ScanKey) -> dict[str, object] | None:
         with store.connection() as con:
             row = con.execute(

@@ -296,9 +296,35 @@ def create_server(api_version: str = "v2") -> Any:
         "read_approved_messages": Messages,
         "read_new_approved_messages": Messages,
     }
+
+    def search_job_v2(
+        job_id: str,
+        offset: int = 0,
+        limit: int = 50,
+        only_unread: bool = False,
+        run_id: str = "",
+        since: str = "",
+        scan: str = "auto",
+    ) -> dict[str, Any]:
+        """Discover one job incrementally, then page its saved candidate headers."""
+        if run_id:
+            if since or scan != "auto":
+                raise ValueError("An existing run's time window cannot be changed.")
+        else:
+            summary = runs.search_jobs([job_id], "updates", since, scan)
+            row = summary["results"][0]
+            if row["state"] == "error":
+                raise ValueError(row["error"])
+            run_id = summary["run_id"]
+        return runs.list_headers(run_id, job_id, offset, limit, only_unread)
+
     for name in names:
         server.add_tool(
-            validated_result(globals()[name], responses[name]), annotations=annotations(name)
+            validated_result(
+                search_job_v2 if name == "search_job" else globals()[name], responses[name]
+            ),
+            name=name,
+            annotations=annotations(name),
         )
 
     @typed_tool(server, "propose_changes", Prepared)

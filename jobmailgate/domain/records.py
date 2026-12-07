@@ -113,6 +113,8 @@ class RunJobResult(TypedDict):
     job_id: str
     state: str
     total_candidates: NotRequired[int]
+    new_candidates: NotRequired[int]
+    carried_unfinished: NotRequired[int]
     analysis_candidates: NotRequired[int]
     pending_proposal_ids: NotRequired[list[str]]
     error: NotRequired[str]

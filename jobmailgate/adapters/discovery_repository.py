@@ -68,12 +68,15 @@ class DiscoveryRepository:
         account: str,
         version: int,
         since_ms: int | None = None,
+        allowed_ids: set[str] | None = None,
     ) -> tuple[list[str], list[str]]:
         with store.connection(write=True) as con:
             rows = con.execute(
                 sql.DISCOVERY_SEARCH_JOBS_SELECT_2, (job_id, mode, account, mode, account, version)
             ).fetchall()
             ids = [r["message_id"] for r in rows]
+            if allowed_ids is not None:
+                ids = [mid for mid in ids if mid in allowed_ids]
             if since_ms is not None:
                 timestamps = {
                     row["message_id"]: json.loads(row["metadata"]).get("internal_date")
