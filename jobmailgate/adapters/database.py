@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS run_documents(run_id TEXT PRIMARY KEY, document_id TE
 CREATE TABLE IF NOT EXISTS write_batches(id TEXT PRIMARY KEY, document_id TEXT NOT NULL, proposal_ids TEXT NOT NULL, before_state TEXT NOT NULL, plan TEXT NOT NULL, outcome TEXT NOT NULL, trace_id TEXT, created_at TEXT NOT NULL);
 """
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 _INITIALIZED: set[Path] = set()
 
 
@@ -74,7 +74,22 @@ def _migration_two(con: Any) -> Any:
         con.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {table}({fields})")
 
 
-MIGRATIONS = {1: _migration_one, 2: _migration_two}
+def _migration_three(con: Any) -> None:
+    con.execute("""CREATE TABLE discovery_checkpoints(
+        source_id TEXT NOT NULL, account TEXT NOT NULL, job_id TEXT NOT NULL,
+        query_fingerprint TEXT NOT NULL, scan_started_at TEXT NOT NULL,
+        completed_at TEXT NOT NULL, lower_bound TEXT,
+        candidate_count INTEGER NOT NULL, PRIMARY KEY(source_id,account,job_id,query_fingerprint))""")
+    con.execute("""CREATE TABLE candidate_provenance(
+        source_id TEXT NOT NULL, account TEXT NOT NULL, job_id TEXT NOT NULL,
+        message_id TEXT NOT NULL, discovered_at TEXT NOT NULL,
+        PRIMARY KEY(source_id,account,job_id,message_id))""")
+    con.execute(
+        "CREATE INDEX candidate_provenance_job ON candidate_provenance(source_id,account,job_id)"
+    )
+
+
+MIGRATIONS = {1: _migration_one, 2: _migration_two, 3: _migration_three}
 
 
 def initialize(state: Any = None) -> Any:

@@ -7,6 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from jobmailgate import config, store
+from jobmailgate.adapters.scan_repository import ScanKey, ScanRepository
 
 
 @contextmanager
@@ -17,6 +18,25 @@ def opened(path):
 
 
 class Migrations(unittest.TestCase):
+    def test_scoped_checkpoints_do_not_adopt_legacy_provenance(self):
+        self.legacy()
+        store.initialize()
+        repository = ScanRepository()
+        key = ScanKey("document", "account", "job", "query-v1")
+        other = ScanKey("document", "another-account", "job", "query-v1")
+        self.assertIsNone(repository.checkpoint(key))
+        self.assertEqual(repository.candidate_ids(key), set())
+        repository.save_success(
+            key, scan_started_at="2026-01-01T00:00:00+00:00", lower_bound=None, candidate_ids=["m1"]
+        )
+        self.assertEqual(repository.candidate_ids(key), {"m1"})
+        self.assertIsNone(repository.checkpoint(other))
+        self.assertEqual(repository.candidate_ids(other), set())
+        repository.save_success(
+            key, scan_started_at="2025-01-01T00:00:00+00:00", lower_bound=None, candidate_ids=[]
+        )
+        self.assertEqual(repository.checkpoint(key)["scan_started_at"], "2026-01-01T00:00:00+00:00")
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -47,7 +67,7 @@ class Migrations(unittest.TestCase):
             self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 0)
             self.assertEqual(con.execute("SELECT label FROM cases").fetchone()[0], "Original label")
         with store.connection() as con:
-            self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], store.SCHEMA_VERSION)
             self.assertEqual(con.execute("SELECT state FROM proposals").fetchone()[0], "pending")
             self.assertEqual(
                 con.execute("SELECT outcome FROM write_batches").fetchone()[0], "uncertain"
@@ -94,7 +114,7 @@ class Migrations(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             list(pool.map(lambda _: store.initialize(self.state), range(2)))
         with store.connection() as con:
-            self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 2)
+            self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], store.SCHEMA_VERSION)
 
     def test_read_does_not_reserve_writer_or_allow_writes(self):
         store.initialize()
