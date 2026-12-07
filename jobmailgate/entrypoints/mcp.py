@@ -271,7 +271,7 @@ def create_server(api_version: str = "v2") -> Any:
         Prepared,
         Review,
     )
-    from jobmailgate.entrypoints.contracts import typed_tool, validated_result
+    from jobmailgate.entrypoints.contracts import annotations, typed_tool, validated_result
 
     responses: dict[str, type[BaseModel]] = {
         "list_jobs": CatalogPage,
@@ -285,7 +285,9 @@ def create_server(api_version: str = "v2") -> Any:
         "read_new_approved_messages": Messages,
     }
     for name in names:
-        server.add_tool(validated_result(globals()[name], responses[name]))
+        server.add_tool(
+            validated_result(globals()[name], responses[name]), annotations=annotations(name)
+        )
 
     @typed_tool(server, "propose_changes", Prepared)
     def propose_changes(job_id: str, proposal: Proposal, run_id: str = "") -> dict[str, Any]:
