@@ -94,3 +94,12 @@ class CatalogSearch(ToolResult):
     run_id: str | None = None
     mode: Literal["updates", "reconcile", "cached"] | None = None
     metrics: dict[str, int | float] = Field(default_factory=dict)
+
+
+class WorkspaceStatus(ToolResult):
+    source: dict[str, str]
+    discovery: dict[str, Any]
+    analysis: dict[str, Any]
+    writes: dict[str, Any]
+    unfinished_runs: list[dict[str, str]]
+    pending_proposal_ids: list[str]

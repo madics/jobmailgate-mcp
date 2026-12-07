@@ -1,0 +1,16 @@
+"""Local-only status across discovery, analysis and confirmed writes."""
+
+from typing import Any
+
+from jobmailgate import config, mail_cache
+from jobmailgate.adapters import status_repository
+from jobmailgate.application.discovery import source_identity
+
+
+def status() -> dict[str, Any]:
+    source = source_identity()
+    account = mail_cache.account_key()
+    return {
+        "source": {"backend": config.BACKEND, "source_id": source, "account_scope": account},
+        **status_repository.read(source, account),
+    }

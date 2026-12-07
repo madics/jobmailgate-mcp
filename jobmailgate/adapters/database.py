@@ -32,7 +32,7 @@ CREATE TABLE IF NOT EXISTS run_documents(run_id TEXT PRIMARY KEY, document_id TE
 CREATE TABLE IF NOT EXISTS write_batches(id TEXT PRIMARY KEY, document_id TEXT NOT NULL, proposal_ids TEXT NOT NULL, before_state TEXT NOT NULL, plan TEXT NOT NULL, outcome TEXT NOT NULL, trace_id TEXT, created_at TEXT NOT NULL);
 """
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 _INITIALIZED: set[Path] = set()
 
 
@@ -89,7 +89,16 @@ def _migration_three(con: Any) -> None:
     )
 
 
-MIGRATIONS = {1: _migration_one, 2: _migration_two, 3: _migration_three}
+def _migration_four(con: Any) -> None:
+    con.execute("""CREATE TABLE confirmed_writes(
+        proposal_id TEXT PRIMARY KEY, source_id TEXT NOT NULL,
+        account TEXT NOT NULL, confirmed_at TEXT NOT NULL)""")
+    con.execute(
+        "CREATE INDEX confirmed_writes_scope ON confirmed_writes(source_id,account,confirmed_at)"
+    )
+
+
+MIGRATIONS = {1: _migration_one, 2: _migration_two, 3: _migration_three, 4: _migration_four}
 
 
 def initialize(state: Any = None) -> Any:

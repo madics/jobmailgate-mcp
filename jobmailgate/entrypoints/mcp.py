@@ -282,6 +282,7 @@ def create_server(api_version: str = "v2") -> Any:
         Messages,
         Prepared,
         Review,
+        WorkspaceStatus,
     )
     from jobmailgate.entrypoints.contracts import annotations, typed_tool, validated_result
 
@@ -386,6 +387,13 @@ def create_server(api_version: str = "v2") -> Any:
         return RunSummary.model_validate(runs.status(run_id)).model_dump(
             mode="json", exclude_none=True
         )
+
+    @typed_tool(server, "get_workspace_status", WorkspaceStatus)
+    def get_workspace_status() -> dict[str, Any]:
+        """Read local discovery, analysis and confirmed-write coverage without network calls."""
+        from jobmailgate.application.workspace_status import status
+
+        return status()
 
     @typed_tool(server, "apply_changes", Applied)
     def apply_group(proposal_ids: list[str]) -> dict[str, Any]:

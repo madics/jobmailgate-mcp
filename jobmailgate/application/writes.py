@@ -4,6 +4,7 @@ import uuid
 from typing import Any
 
 from jobmailgate import config, mail_cache, metrics, proposals, runs, store
+from jobmailgate.adapters import status_repository
 from jobmailgate.adapters.backends import backend
 from jobmailgate.domain.records import ProposalInput, WriteBatchResult
 
@@ -31,6 +32,8 @@ def apply_changes(proposal_ids: list[str]) -> WriteBatchResult:
     runs.identifiers(proposal_ids, "proposal_ids")
     with metrics.collect() as measurements:
         results = backend().apply(proposal_ids)
+    confirmed = [row["proposal_id"] for row in results if row["state"] == "applied"]
+    status_repository.record_confirmed(confirmed, runs.source_identity(), mail_cache.account_key())
     by_id = {result["proposal_id"]: result for result in results}
     return {"results": [by_id[pid] for pid in proposal_ids], "metrics": measurements}
 
