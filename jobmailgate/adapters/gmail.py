@@ -146,7 +146,20 @@ def search(
 
 
 def approved(job_id: str, since: Any = None, new_only: bool = False) -> list[dict[str, Any]]:
+    return approved_page(job_id, since, new_only)[0]
+
+
+def approved_page(
+    job_id: str,
+    since: Any = None,
+    new_only: bool = False,
+    limit: int | None = None,
+    cursor: str = "",
+) -> tuple[list[dict[str, Any]], str | None]:
+    import hashlib
     import json
+
+    from jobmailgate import mail_cache
 
     job = workbook.job(job_id)
     with store.connection() as con:
@@ -165,19 +178,57 @@ def approved(job_id: str, since: Any = None, new_only: bool = False) -> list[dic
                 )
             }
             rows = [r for r in rows if (r["message_id"], r["case_id"]) not in seen]
+
+    def position(row: Any) -> tuple[int, str, str]:
+        return (
+            int(json.loads(row["snapshot"]).get("internal_date") or 0),
+            row["message_id"],
+            row["case_id"] or "",
+        )
+
     if since:
-        rows = [
-            r
-            for r in rows
-            if int(json.loads(r["snapshot"]).get("internal_date") or 0) >= int(since)
-        ]
+        rows = [r for r in rows if position(r)[0] >= int(since)]
+    next_cursor = None
+    if limit is not None:
+        if not 1 <= limit <= 100:
+            raise ValueError("limit must be between 1 and 100.")
+        scope = hashlib.sha256(
+            json.dumps(
+                [
+                    config.workspace_id(config.BACKEND, config.WORKBOOK, config.SPREADSHEET_ID),
+                    mail_cache.account_key(),
+                    job_id,
+                    since,
+                    new_only,
+                ]
+            ).encode()
+        ).hexdigest()
+        if cursor:
+            try:
+                binding, date, message_id, case_id = json.loads(
+                    base64.urlsafe_b64decode(cursor.encode("ascii"))
+                )
+                if (
+                    binding != scope
+                    or type(date) is not int
+                    or not isinstance(message_id, str)
+                    or not isinstance(case_id, str)
+                ):
+                    raise ValueError
+            except (ValueError, TypeError):
+                raise ValueError("Invalid cursor for this approved-message query.") from None
+            rows = [row for row in rows if position(row) > (date, message_id, case_id)]
+        rows.sort(key=position)
+        if len(rows) > limit:
+            next_cursor = base64.urlsafe_b64encode(
+                json.dumps([scope, *position(rows[limit - 1])]).encode()
+            ).decode("ascii")
+        rows = rows[:limit]
     if not rows:
-        return []
+        return [], None
     api = service().users().messages()
     result = []
     for row in rows:
-        from jobmailgate import mail_cache
-
         msg = mail_cache.body(api, row["message_id"], message_data)
         msg["case_id"] = row["case_id"]
         msg["clean_body"] = matching.body_text(msg, job)
@@ -191,4 +242,6 @@ def approved(job_id: str, since: Any = None, new_only: bool = False) -> list[dic
                 "INSERT OR REPLACE INTO deliveries VALUES(?,?,?,?)",
                 [(job_id, msg["id"], msg["case_id"], store.now()) for msg in result],
             )
-    return sorted(result, key=lambda x: int(x.get("internal_date") or 0))
+    if limit is None:
+        result.sort(key=lambda x: int(x.get("internal_date") or 0))
+    return result, next_cursor

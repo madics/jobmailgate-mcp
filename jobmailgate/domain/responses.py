@@ -38,6 +38,7 @@ class Messages(ToolResult):
     view: Literal["clean", "full"]
     job_id: str | None = None
     original_available: bool | None = None
+    next_cursor: str | None = None
 
 
 class Assignment(ToolResult):
