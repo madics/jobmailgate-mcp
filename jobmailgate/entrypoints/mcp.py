@@ -249,6 +249,7 @@ def create_server(api_version: str = "v2") -> Any:
         Messages,
         Prepared,
         Review,
+        ReviewBatch,
         WorkspaceStatus,
     )
     from jobmailgate.entrypoints.contracts import annotations, typed_tool, validated_result
@@ -421,6 +422,17 @@ def create_server(api_version: str = "v2") -> Any:
         return RunSummary.model_validate(runs.status(run_id)).model_dump(
             mode="json", exclude_none=True
         )
+
+    @typed_tool(server, "get_review_batch", ReviewBatch)
+    def get_review_batch(run_id: str, cursor: str = "", limit: int = 50) -> dict[str, Any]:
+        """Page saved candidate headers and case context. Continue with next_cursor.
+
+        Use read_candidate_messages for relevant bodies and read_application_history
+        for detailed case history.
+        """
+        from jobmailgate.application.batch_review import review_batch
+
+        return review_batch(run_id, cursor, limit)
 
     @typed_tool(server, "get_diagnostics", Diagnostics)
     def get_diagnostics(trace_id: str) -> dict[str, Any]:

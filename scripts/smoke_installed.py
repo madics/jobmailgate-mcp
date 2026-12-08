@@ -50,9 +50,9 @@ async def main() -> None:
             assert "JobMailGate MCP" in result.stdout
         for module, api, count, name in [
             ("jobmailgate", "v1", 14, "propose_excel_changes"),
-            ("jobmailgate", "v2", 17, "propose_changes"),
+            ("jobmailgate", "v2", 18, "propose_changes"),
             ("jobtracker", "v1", 14, "propose_excel_changes"),
-            ("jobtracker", "v2", 17, "propose_changes"),
+            ("jobtracker", "v2", 18, "propose_changes"),
         ]:
             params = StdioServerParameters(
                 command=sys.executable,

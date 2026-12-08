@@ -33,12 +33,14 @@ def annotations(name: str) -> ToolAnnotations:
         "list_header_candidates",
         "get_workspace_status",
         "get_diagnostics",
+        "get_review_batch",
     }
     return ToolAnnotations(
         readOnlyHint=readonly,
         destructiveHint=name in {"apply_changes", "assign_candidate_messages"},
         idempotentHint=readonly or name == "apply_changes",
-        openWorldHint=name not in {"get_run_status", "get_workspace_status", "get_diagnostics"},
+        openWorldHint=name
+        not in {"get_run_status", "get_workspace_status", "get_diagnostics", "get_review_batch"},
     )
 
 

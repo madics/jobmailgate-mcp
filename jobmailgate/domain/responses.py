@@ -117,3 +117,9 @@ class Diagnostics(ToolResult):
     call: Trace
     payload_bytes: dict[str, int | None]
     measurement_scope: str
+
+
+class ReviewBatch(ToolResult):
+    run_id: str
+    candidates: list[dict[str, Any]]
+    next_cursor: str | None

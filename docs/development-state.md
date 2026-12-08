@@ -1,13 +1,13 @@
 # Development checkpoint
 
 - Roadmap version: 2
-- Completed through: C11
-- Active step: C12
+- Completed through: C12
+- Active step: C13
 - Status: ready
 - Starting revision: 0db3c11
 - Branch: feat/mcp-workflow-improvements
-- Next action: Add deterministic, run-scoped pagination for V2 review context.
-- Implemented: 0.3.0 metadata, setup and recovery docs, cold/warm benchmark with equivalent outcomes.
-- Validation: 0.3.0 full checks passed (181 tests, 86% coverage), wheel inspected and installed; both launchers/interfaces passed offline smoke.
+- Next action: Add durable, idempotent analysis plan storage and patch semantics.
+- Implemented: run-scoped cursor, authorized candidate headers and concise case context without Gmail calls.
+- Validation: C12 full checks passed (183 tests, 86% coverage, build passed). C11 wheel smoke passed.
 - Blockers: none.
 - Deviations: Added a reusable check runner to keep full-check output out of model context.
