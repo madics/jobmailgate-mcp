@@ -31,6 +31,7 @@ from jobmailgate.domain.records import (
     RunJobResult,
 )
 from jobmailgate.domain.windows import since_millis
+from jobmailgate.runtime import current as application
 
 repository = DiscoveryRepository()
 scans = ScanRepository()
@@ -135,6 +136,8 @@ def status(run_id: str) -> DiscoveryResult:
             else {"run_id": run_id, "mode": row["mode"], "results": []}
         )
         by_id = {r["job_id"]: r for r in saved["results"]}
+        saved["ambiguous_rejection_policy"] = row["rejection_policy"]
+        saved["rejection_policy_version"] = row["rejection_policy_version"]
         saved["results"] = [
             {
                 **by_id.get(
@@ -163,6 +166,7 @@ def search_jobs(
     ):
         raise ValueError("Invalid scan window or cached/full combination.")
     lower_bound = since_millis(since)
+    rejection_policy = application().settings.ambiguous_rejection_policy
     if mode not in ("updates", "reconcile", "cached"):
         raise ValueError("mode must be updates, reconcile or cached.")
     run_id = uuid.uuid4().hex
@@ -173,7 +177,13 @@ def search_jobs(
         if any(jid not in by_id for jid in job_ids):
             raise ValueError("All jobs must belong to the current catalog.")
         repository.start_run(
-            run_id, entries, mode, source_identity(), mail_cache.account_key(), job_ids
+            run_id,
+            entries,
+            mode,
+            source_identity(),
+            mail_cache.account_key(),
+            job_ids,
+            rejection_policy,
         )
         session = (
             None
@@ -257,6 +267,8 @@ def search_jobs(
     result: DiscoveryResult = {
         "run_id": run_id,
         "mode": mode,
+        "ambiguous_rejection_policy": rejection_policy,
+        "rejection_policy_version": 1,
         "results": results,
         "metrics": measurements,
     }

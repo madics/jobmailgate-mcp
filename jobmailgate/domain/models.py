@@ -166,6 +166,8 @@ class RunSummary(ToolMetadata):
     mode: Literal["updates", "reconcile", "cached"]
     results: list[RunJob]
     metrics: dict[str, int | float] = Field(default_factory=dict)
+    ambiguous_rejection_policy: Literal["needs_attention", "fifo"] | None = None
+    rejection_policy_version: int | None = None
 
 
 class WriteResult(Model):

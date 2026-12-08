@@ -30,6 +30,8 @@ class HeaderPage(ToolResult):
     new_candidates: int | None = None
     low_confidence_count: int | None = None
     last_successful_scan: str | None = None
+    ambiguous_rejection_policy: Literal["needs_attention", "fifo"] | None = None
+    rejection_policy_version: int | None = None
 
 
 class Messages(ToolResult):
@@ -95,6 +97,8 @@ class CatalogSearch(ToolResult):
     run_id: str | None = None
     mode: Literal["updates", "reconcile", "cached"] | None = None
     metrics: dict[str, int | float] = Field(default_factory=dict)
+    ambiguous_rejection_policy: Literal["needs_attention", "fifo"] | None = None
+    rejection_policy_version: int | None = None
 
 
 class WorkspaceStatus(ToolResult):

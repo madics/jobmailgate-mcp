@@ -125,3 +125,5 @@ class DiscoveryResult(TypedDict):
     mode: str
     results: list[RunJobResult]
     metrics: NotRequired[dict[str, int | float]]
+    ambiguous_rejection_policy: NotRequired[str | None]
+    rejection_policy_version: NotRequired[int | None]

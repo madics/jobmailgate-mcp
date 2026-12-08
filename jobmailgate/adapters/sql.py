@@ -91,15 +91,15 @@ DISCOVERY_DOCUMENT_SELECT = "SELECT document_id,snapshot FROM run_documents WHER
 
 DISCOVERY_DOCUMENT_INSERT = "INSERT OR IGNORE INTO run_documents VALUES(?,?,?)"
 
-DISCOVERY_STATUS_SELECT = "SELECT summary,mode FROM operation_runs WHERE id=?"
+DISCOVERY_STATUS_SELECT = (
+    "SELECT summary,mode,rejection_policy,rejection_policy_version FROM operation_runs WHERE id=?"
+)
 
 DISCOVERY_STATUS_SELECT_2 = (
     "SELECT job_id,state,error,candidate_ids FROM run_jobs WHERE run_id=? ORDER BY rowid"
 )
 
-DISCOVERY_SEARCH_JOBS_INSERT = (
-    "INSERT INTO operation_runs(id,catalog,mode,created_at,source_id,account) VALUES(?,?,?,?,?,?)"
-)
+DISCOVERY_SEARCH_JOBS_INSERT = "INSERT INTO operation_runs(id,catalog,mode,created_at,source_id,account,rejection_policy,rejection_policy_version) VALUES(?,?,?,?,?,?,?,?)"
 
 DISCOVERY_SEARCH_JOBS_INSERT_2 = "INSERT INTO run_jobs(run_id,job_id) VALUES(?,?)"
 

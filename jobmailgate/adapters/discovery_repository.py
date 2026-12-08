@@ -46,11 +46,21 @@ class DiscoveryRepository:
         source_id: str,
         account: str,
         job_ids: list[str],
+        rejection_policy: str,
     ) -> None:
         with store.connection(write=True) as con:
             con.execute(
                 sql.DISCOVERY_SEARCH_JOBS_INSERT,
-                (run_id, json.dumps(entries), mode, store.now(), source_id, account),
+                (
+                    run_id,
+                    json.dumps(entries),
+                    mode,
+                    store.now(),
+                    source_id,
+                    account,
+                    rejection_policy,
+                    1,
+                ),
             )
             con.executemany(sql.DISCOVERY_SEARCH_JOBS_INSERT_2, [(run_id, jid) for jid in job_ids])
 
