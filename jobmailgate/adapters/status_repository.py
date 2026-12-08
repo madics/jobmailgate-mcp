@@ -42,7 +42,9 @@ def read(source: str, account: str) -> dict[str, Any]:
         ).fetchall()
         proposals = con.execute(
             "SELECT p.id FROM proposals p JOIN proposal_context c ON c.proposal_id=p.id "
-            "JOIN operation_runs o ON o.id=c.run_id WHERE p.state='pending' "
+            "JOIN operation_runs o ON o.id=c.run_id "
+            "LEFT JOIN analysis_plans a ON a.proposal_id=p.id "
+            "WHERE (p.state='pending' OR a.state='applied_unfinished') "
             "AND o.source_id=? AND o.account=? ORDER BY p.created_at DESC LIMIT 100",
             (source, account),
         ).fetchall()

@@ -6,6 +6,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .errors import ErrorInfo
+
 Identifier = Annotated[str, Field(min_length=1, max_length=256)]
 Text = Annotated[str, Field(max_length=2000)]
 
@@ -185,3 +187,8 @@ class WriteResult(Model):
     replayed: bool | None = None
     recovered_after_error: bool | None = None
     error_code: str | None = None
+    analysis_id: str | None = None
+    analysis_state: (
+        Literal["pending", "completed", "applied_unfinished", "format_changed"] | None
+    ) = None
+    analysis_error: ErrorInfo | None = None

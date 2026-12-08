@@ -2,6 +2,8 @@
 
 from typing import Literal, NotRequired, TypedDict
 
+from .errors import ErrorInfo
+
 
 def managed_name(name: str) -> bool:
     return name == "Prijave" or (name.startswith("Faza ") and name[5:].isdigit())
@@ -89,6 +91,11 @@ class WriteOutcome(TypedDict):
     error_code: NotRequired[str]
     replayed: NotRequired[bool]
     recovered_after_error: NotRequired[bool]
+    analysis_id: NotRequired[str]
+    analysis_state: NotRequired[
+        Literal["pending", "completed", "applied_unfinished", "format_changed"]
+    ]
+    analysis_error: NotRequired[ErrorInfo]
 
 
 class AssignmentResult(TypedDict):

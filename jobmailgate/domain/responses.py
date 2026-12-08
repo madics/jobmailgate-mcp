@@ -88,6 +88,11 @@ class AppliedItem(Model):
     error: ErrorInfo | None = None
     replayed: bool | None = None
     recovered_after_error: bool | None = None
+    analysis_id: str | None = None
+    analysis_state: (
+        Literal["pending", "completed", "applied_unfinished", "format_changed"] | None
+    ) = None
+    analysis_error: ErrorInfo | None = None
 
 
 class Applied(ToolResult):

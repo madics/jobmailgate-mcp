@@ -75,3 +75,23 @@ def save(
     result = previous(request)
     assert result is not None
     return result
+
+
+def linked(proposal_ids: list[str]) -> dict[str, dict[str, Any]]:
+    placeholders = ",".join("?" for _ in proposal_ids)
+    with store.connection() as con:
+        rows = con.execute(
+            "SELECT a.*,p.state AS proposal_state,("
+            "SELECT b.outcome FROM write_batches b JOIN json_each(b.proposal_ids) ids "
+            "WHERE ids.value=a.proposal_id ORDER BY b.created_at DESC,b.rowid DESC LIMIT 1"
+            ") AS journal_outcome "
+            "FROM analysis_plans a JOIN proposals p ON p.id=a.proposal_id "
+            f"WHERE a.proposal_id IN ({placeholders})",
+            proposal_ids,
+        ).fetchall()
+    return {row["proposal_id"]: dict(row) for row in rows}
+
+
+def update_state(analysis_id: str, state: str) -> None:
+    with store.connection(write=True) as con:
+        con.execute("UPDATE analysis_plans SET state=? WHERE id=?", (state, analysis_id))
