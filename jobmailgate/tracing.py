@@ -12,6 +12,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent
 
 from . import clients, metrics, store
+from .runtime import current
 
 
 def serialized(value: Any) -> str:
@@ -132,7 +133,10 @@ class TracedFastMCP(FastMCP):
                     "scope": "arguments_and_response_json_excluding_trace",
                 },
             }
-            response = {**payload, "trace": trace}
+            if self.api_version == "v2" and current().settings.response_detail == "compact":
+                response = {**payload, "trace_id": trace_id}
+            else:
+                response = {**payload, "trace": trace}
             store.audit(
                 "mcp_tool_completed",
                 job_id=arguments.get("job_id"),

@@ -156,12 +156,16 @@ class Trace(Model):
     token_usage: TokenUsage
 
 
-class RunSummary(Model):
+class ToolMetadata(Model):
+    trace: Trace | None = None
+    trace_id: str | None = None
+
+
+class RunSummary(ToolMetadata):
     run_id: Identifier
     mode: Literal["updates", "reconcile", "cached"]
     results: list[RunJob]
     metrics: dict[str, int | float] = Field(default_factory=dict)
-    trace: Trace | None = None
 
 
 class WriteResult(Model):

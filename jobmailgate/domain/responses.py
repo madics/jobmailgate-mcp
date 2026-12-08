@@ -5,11 +5,11 @@ from typing import Any, Literal
 from pydantic import Field
 
 from .errors import ErrorInfo
-from .models import Job, Model, RunJob, RunState, Trace, WriteState
+from .models import Job, Model, RunJob, RunState, ToolMetadata, Trace, WriteState
 
 
-class ToolResult(Model):
-    trace: Trace | None = None
+class ToolResult(ToolMetadata):
+    pass
 
 
 class CatalogPage(ToolResult):

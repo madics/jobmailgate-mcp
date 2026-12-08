@@ -24,6 +24,7 @@ class Settings(BaseModel):
     auth: Path
     log: Path
     start_date: str = ""
+    response_detail: Literal["detailed", "compact"] = "detailed"
 
     @field_validator("start_date")
     @classmethod
@@ -87,4 +88,8 @@ class Settings(BaseModel):
             auth=path("AUTH", "auth", local / "auth"),
             log=path("LOG", "log", state / "logs"),
             start_date=configured("START_DATE", data.get("start_date", "")),
+            response_detail=cast(
+                Literal["detailed", "compact"],
+                configured("RESPONSE_DETAIL", data.get("response_detail", "detailed")),
+            ),
         )

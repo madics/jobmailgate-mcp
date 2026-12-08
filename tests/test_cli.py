@@ -1,6 +1,7 @@
 """CLI and module-launch contracts; no Google API calls."""
 
 import asyncio
+import json
 import os
 import subprocess
 import sys
@@ -43,9 +44,20 @@ class CommandLine(unittest.TestCase):
             self.assertEqual(Path(result.stdout.strip()), Path(directory).resolve() / "logs")
 
     def test_module_serve_discovers_tools_without_google_authorization(self):
+        for detail in ("detailed", "compact"):
+            with self.subTest(detail=detail):
+                asyncio.run(asyncio.wait_for(self.exercise_stdio(detail), timeout=30))
+
+    async def exercise_stdio(self, detail):
         async def exercise():
             with tempfile.TemporaryDirectory() as directory:
-                env = dict(os.environ, JOB_STATUS_STATE=directory, JOB_STATUS_AUTH=directory)
+                env = dict(
+                    os.environ,
+                    JOBMAILGATE_STATE=directory,
+                    JOBMAILGATE_AUTH=directory,
+                    JOBMAILGATE_LOG=directory,
+                    JOBMAILGATE_RESPONSE_DETAIL=detail,
+                )
                 params = StdioServerParameters(
                     command=sys.executable,
                     args=["-m", "jobmailgate", "serve"],
@@ -71,8 +83,15 @@ class CommandLine(unittest.TestCase):
                         self.assertEqual(
                             invalid.structuredContent["error"]["code"], "invalid_input"
                         )
+                        status = await session.call_tool("get_workspace_status", {})
+                        self.assertFalse(status.isError)
+                        for response in (status, invalid):
+                            data = response.structuredContent
+                            self.assertEqual(json.loads(response.content[0].text), data)
+                            self.assertEqual("trace" in data, detail == "detailed")
+                            self.assertEqual("trace_id" in data, detail == "compact")
 
-        asyncio.run(asyncio.wait_for(exercise(), timeout=30))
+        await exercise()
 
 
 if __name__ == "__main__":
