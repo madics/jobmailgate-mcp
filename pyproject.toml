@@ -1,6 +1,6 @@
 [project]
 name = "jobmailgate-mcp"
-version = "0.2.0"
+version = "0.3.0"
 description = "Give your agent the email context it needs to track job applications, through searches scoped to your job catalog."
 readme = "README.md"
 license = "MIT"

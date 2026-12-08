@@ -228,6 +228,7 @@ def discover(
         if raw["id"] in known:
             return
         known.add(raw["id"])
+        metrics.add("gmail_headers_considered")
         item = metadata(raw)
         if since_ms is not None:
             if not item.get("internal_date") or int(item["internal_date"]) < since_ms:

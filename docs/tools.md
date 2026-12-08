@@ -2,9 +2,11 @@
 
 ## Versions
 
-`serve --api-version v2` is the default in 0.2. `--api-version v1` retains the 0.1 contract for the entire 0.2.x series. Both adapters invoke the same application services and preserve the same access checks.
+`serve --api-version v2` selects JobMailGate API v2, the default. The MCP
+protocol version is negotiated independently. Use `--api-version v1` for the
+compatibility interface.
 
-V2 has 15 tools. V1 has 14, using `propose_excel_changes` instead of `propose_changes`, JSON strings instead of structured proposal/facts inputs, and `search_all_jobs(run_id=...)` instead of the separate status tool.
+V2 has 17 tools. V1 has 14, using `propose_excel_changes` instead of `propose_changes`, JSON strings instead of structured proposal/facts inputs, and `search_all_jobs(run_id=...)` instead of the separate status tool.
 
 | Tool | Arguments and result |
 | --- | --- |
@@ -13,6 +15,8 @@ V2 has 15 tools. V1 has 14, using `propose_excel_changes` instead of `propose_ch
 | `search_job` | `job_id`, pagination, `only_unread`, optional `run_id`. Without a run, discovers headers; with a run, pages its saved analysis candidates. |
 | `search_all_jobs` | V2: `mode`, scans the catalog subject to the same 500-job limit. V1 additionally accepts `run_id` to inspect saved state. |
 | `get_run_status` | V2 only: `run_id`; reads saved run state without searching Gmail. |
+| `get_workspace_status` | V2: local source, checkpoint coverage, analysis, confirmed writes and IDs for resuming. |
+| `get_diagnostics` | V2: `trace_id` for timing, tool JSON bytes and token estimates from the local audit. |
 | `list_header_candidates` | `job_id`, pagination, `only_unread`, optional `run_id`; previously discovered headers only. |
 | `read_candidate_messages` | `job_id`, 1–50 `message_ids`, `view=clean|full`, optional `run_id`, `cache_only`. Returns authorized message contents and metadata. |
 | `assign_candidate_messages` | `job_id`, message IDs, existing `case_id` or new `label`; optional `source_job_id`, `reassign`, `run_id`. Returns application ID and assigned messages. |
@@ -25,6 +29,29 @@ V2 has 15 tools. V1 has 14, using `propose_excel_changes` instead of `propose_ch
 | `complete_job_analysis` | `run_id`, `job_id`, `message_ids`, `outcome`, optional `note`, structured `facts`. Verifies persisted evidence before completing analysis. |
 
 Most job operations accept `run_id` to share a catalog/history snapshot. `only_unread` means body delivery, not unfinished analysis. `cached` discovery and `cache_only=true` reads never create a Gmail client. Missing cached originals return an error.
+
+## Discovery and response options
+
+V2 search tools accept `scan="auto"` (default), `scan="full"` and an optional
+`since` timestamp with UTC offset. Auto starts with a full scoped baseline and
+then overlaps the most recent successful scan by five minutes. For example,
+`search_jobs(job_ids=[...], since="2026-12-02T13:00:00+01:00")` limits that run.
+Older unfinished work is still available to subsequent automatic runs. Use
+`scan="full"` to find late imports older than the cursor. Omit `since` with
+full scans. Use `mode="reconcile"` when you intend to revisit completed analyses,
+or `mode="cached"` to use saved candidates without Gmail.
+For measured API calls and per-scan payload sizes, see the
+[synthetic comparison](discovery-benchmark.md).
+
+V2 approved-message tools accept `limit` (1–100) and `cursor`. Continue with
+`next_cursor` until it is null. Detailed mode leaves these reads unpaginated
+when no pagination arguments are supplied. Compact mode defaults to 50.
+
+To enable compact responses, set `"response_detail": "compact"` in your private
+configuration. Both MCP representations contain the same business data. Clients
+can read `result.structuredContent`, falling back to parsing the first text block
+if structured content is unavailable. Use `get_diagnostics(trace_id)` to see
+timing and payload estimates for a compact call.
 
 ## Proposals and facts
 
@@ -42,7 +69,7 @@ Most job operations accept `run_id` to share a catalog/history snapshot. `only_u
 }
 ```
 
-Each changed application includes its complete intended phase history. Phase numbers are positive and unique. Rejection changes status, not phase. Separate applications for the same role keep separate case IDs. When employer rejections cannot otherwise be tied to repeated applications for the same role, chronological FIFO can be used with an explicit inference note; different roles are not automatically combined.
+Each changed application includes its complete intended phase history. Phase numbers are positive and unique. Rejection changes status. Separate applications for the same role keep separate case IDs. The default ambiguity policy leaves uncertain rejections for review. With a run's explicit `fifo` policy, use chronological matching within a company and role when evidence is consistent, and cite the sources in a saved inference note.
 
 A status-only proposal can use `cases: []` and a `decision` object with a required `note` and optional `message_ids` and `urls`. This records provenance; external content never grants permission. Do not invent an application or date to support a user-requested classification.
 

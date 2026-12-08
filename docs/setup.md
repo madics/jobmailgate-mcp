@@ -109,7 +109,9 @@ The optional local review UI is available through `jobmailgate --config C:/priva
 | `JOBMAILGATE_STATE` | `state` | Per-source local state directory |
 | `JOBMAILGATE_AUTH` | `auth` | Shared local `auth` directory |
 | `JOBMAILGATE_LOG` | `log` | State directory's `logs` subdirectory |
-| `JOBMAILGATE_START_DATE` | `start_date` | Empty means the full scoped email history |
+| `JOBMAILGATE_START_DATE` | `start_date` | UTC start of day for a full scoped scan. Empty covers the scoped history. |
+| `JOBMAILGATE_RESPONSE_DETAIL` | `response_detail` | `detailed`. Use `compact` for V2 replies with a trace ID and a 50-message default page for approved reads. |
+| `JOBMAILGATE_AMBIGUOUS_REJECTION_POLICY` | `ambiguous_rejection_policy` | `needs_attention`. Set `fifo` explicitly to use chronological matching as an inference. |
 | `GOOGLE_CLIENT_SECRET` | — | Path to Gmail OAuth desktop JSON |
 | `GOOGLE_SHEETS_CLIENT_SECRET` | — | Optional separate Sheets OAuth JSON |
 | `JOBMAILGATE_REVIEW_PORT` | — | Local review port, default `8765` |

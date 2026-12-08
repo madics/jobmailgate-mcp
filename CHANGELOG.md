@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0
+
+- Add incremental Gmail discovery and explicit UTC windows to JobMailGate API v2.
+- Use source and authorization provenance for candidate access and successful scans.
+- Add local workspace status, trace diagnostics and the `doctor` command.
+- Support optional compact responses and cursor pagination for approved messages.
+- Save the configured ambiguity policy in each run and reduce shared MCP instructions.
+
 ## 0.2.0
 
 - Rename the project to JobMailGate MCP, publish checkout artifacts as `jobmailgate-mcp`, and use `jobmailgate` for the Python package, CLI, MCP server identity and local UI. Retain legacy launchers, imports, settings and existing state/authentication locations.
