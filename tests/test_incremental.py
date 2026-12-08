@@ -1,16 +1,69 @@
 import asyncio
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
 from helpers.gmail import AgentFixture, FakeRequest
 
-from jobmailgate import mail_cache, runs
+from jobmailgate import agent_flow, mail_cache, runs
 from jobmailgate.adapters.scan_repository import ScanRepository
 from jobmailgate.mcp_server import create_server
+from jobmailgate.runtime import current
 
 
 class Incremental(AgentFixture, unittest.TestCase):
+    def test_shared_query_cache_expires_before_old_results_escape_overlap(self):
+        timestamp = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        search = agent_flow.search
+
+        def delayed(*args, **kwargs):
+            nonlocal timestamp
+            outcome = search(*args, **kwargs)
+            timestamp += timedelta(minutes=6)
+            return outcome
+
+        with (
+            replace(current(), clock=lambda: timestamp).scope(),
+            patch.object(agent_flow, "search", side_effect=delayed),
+        ):
+            result = runs.search_jobs([job["id"] for job in self.jobs])
+        self.assertTrue(all(row["state"] == "discovered" for row in result["results"]))
+        shared = [
+            args["q"]
+            for name, args in self.api.calls
+            if name == "list" and args["q"].startswith('subject:"Acme"')
+        ]
+        self.assertEqual(len(shared), 2)
+
+    def test_explicit_window_preserves_older_work_and_does_not_advance_cursor(self):
+        job = self.jobs[0]["id"]
+        key = runs.scan_key(self.jobs[0])
+        runs.search_jobs([job])
+        before = ScanRepository().checkpoint(key)
+        forced = runs.search_jobs([job], since="2023-11-14T23:13:20.000001+01:00")
+        self.assertEqual(forced["results"][0]["analysis_candidates"], 0)
+        self.assertEqual(ScanRepository().checkpoint(key), before)
+        with patch("jobmailgate.gmail.service", side_effect=AssertionError("network")):
+            filtered = runs.search_jobs([job], mode="cached", since="2023-11-14T22:13:20.001Z")
+            restored = runs.search_jobs([job], mode="cached")
+        self.assertEqual(filtered["results"][0]["analysis_candidates"], 0)
+        self.assertEqual(restored["results"][0]["analysis_candidates"], 1)
+
+    def test_v2_full_window_serializes_without_a_lower_bound(self):
+        async def exercise():
+            server = create_server()
+            result = await server.call_tool("search_jobs", {"job_ids": [self.jobs[0]["id"]]})
+            self.assertFalse(result.isError, result.structuredContent)
+            data = result.structuredContent
+            self.assertIsNone(data["results"][0]["scan_window"]["since"])
+            status = await server.call_tool("get_run_status", {"run_id": data["run_id"]})
+            self.assertFalse(status.isError, status.structuredContent)
+            self.assertEqual(status.structuredContent["results"], data["results"])
+
+        asyncio.run(exercise())
+
     def test_v2_cannot_read_headers_or_messages_from_a_different_authorization(self):
         job_id = self.jobs[0]["id"]
         with patch.object(mail_cache, "account_key", return_value="first"):

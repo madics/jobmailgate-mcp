@@ -1,6 +1,6 @@
 """Exact, timezone-aware Gmail discovery boundaries."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 
 def since_millis(value: str) -> int | None:
@@ -12,7 +12,9 @@ def since_millis(value: str) -> int | None:
         raise ValueError("since must be an ISO timestamp with UTC offset") from error
     if parsed.tzinfo is None or parsed.utcoffset() is None:
         raise ValueError("since must be an ISO timestamp with UTC offset")
-    return int(parsed.astimezone(timezone.utc).timestamp() * 1000)
+    elapsed = parsed - datetime(1970, 1, 1, tzinfo=timezone.utc)
+    millisecond = timedelta(milliseconds=1)
+    return elapsed // millisecond + int(bool(elapsed % millisecond))
 
 
 def gmail_after(epoch_ms: int) -> int:

@@ -33,7 +33,7 @@ class DiagnosticsTests(AgentFixture, unittest.TestCase):
             self.assertEqual(offline["checks"]["database"], "ok")
             self.assertEqual(offline["checks"]["document"], "ok")
             online = doctor(True)
-            service.assert_called_once_with()
+            service.assert_called_once_with(persist_credentials=False)
             service.return_value.users.return_value.getProfile.assert_called_once_with(
                 userId="me", fields="historyId"
             )

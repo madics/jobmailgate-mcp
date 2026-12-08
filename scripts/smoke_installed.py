@@ -14,7 +14,7 @@ from mcp.client.stdio import stdio_client
 
 
 async def main() -> None:
-    assert version("jobmailgate-mcp") == "0.3.0"
+    assert version("jobmailgate-mcp") == "0.4.0"
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         config = root / "config.json"

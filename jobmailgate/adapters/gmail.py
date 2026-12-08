@@ -8,35 +8,42 @@ from jobmailgate import config, matching, store, workbook
 from jobmailgate.domain.errors import AuthorizationError
 
 
-def service(interactive: bool = False) -> Any:
+def service(interactive: bool = False, *, persist_credentials: bool = True) -> Any:
     from jobmailgate import clients
 
     if interactive:
         return _service(interactive=True)
+    if not persist_credentials:
+        return _service(persist_credentials=False)
     return clients.get("gmail", _service)
 
 
-def _service(interactive: bool = False) -> Any:
+def _service(interactive: bool = False, *, persist_credentials: bool = True) -> Any:
     from google.auth.exceptions import RefreshError
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
     from google_auth_oauthlib.flow import InstalledAppFlow
     from googleapiclient.discovery import build
 
-    config.AUTH.mkdir(parents=True, exist_ok=True)
+    if persist_credentials:
+        config.AUTH.mkdir(parents=True, exist_ok=True)
     path = config.AUTH / "token.json"
     legacy = config.STATE / "token.json"
     if not path.exists() and legacy.exists():
         import shutil
 
-        shutil.copy2(legacy, path)
+        if persist_credentials:
+            shutil.copy2(legacy, path)
+        else:
+            path = legacy
     creds = (
         Credentials.from_authorized_user_file(str(path), config.SCOPES) if path.exists() else None  # type: ignore[no-untyped-call]
     )
     if creds and creds.expired and creds.refresh_token:
         try:
             creds.refresh(Request())
-            path.write_text(creds.to_json(), encoding="utf-8")
+            if persist_credentials:
+                path.write_text(creds.to_json(), encoding="utf-8")
         except RefreshError as exc:
             if not interactive:
                 raise AuthorizationError(

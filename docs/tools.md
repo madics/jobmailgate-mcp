@@ -6,7 +6,7 @@
 protocol version is negotiated independently. Use `--api-version v1` for the
 compatibility interface.
 
-V2 has 17 tools. V1 has 14, using `propose_excel_changes` instead of `propose_changes`, JSON strings instead of structured proposal/facts inputs, and `search_all_jobs(run_id=...)` instead of the separate status tool.
+V2 has 19 tools. V1 has 14, using `propose_excel_changes` instead of `propose_changes`, JSON strings instead of structured proposal/facts inputs, and `search_all_jobs(run_id=...)` instead of the separate status tool.
 
 | Tool | Arguments and result |
 | --- | --- |
@@ -17,6 +17,8 @@ V2 has 17 tools. V1 has 14, using `propose_excel_changes` instead of `propose_ch
 | `get_run_status` | V2 only: `run_id`; reads saved run state without searching Gmail. |
 | `get_workspace_status` | V2: local source, checkpoint coverage, analysis, confirmed writes and IDs for resuming. |
 | `get_diagnostics` | V2: `trace_id` for timing, tool JSON bytes and token estimates from the local audit. |
+| `get_review_batch` | V2: `run_id`, optional `cursor` and `limit` (default 50, maximum 100). Saved headers and concise application context. |
+| `prepare_analysis_batch` | V2: `run_id` and up to 20 `items`, one per job and at most 1 MiB. Returns individual preparation outcomes and proposal IDs. |
 | `list_header_candidates` | `job_id`, pagination, `only_unread`, optional `run_id`; previously discovered headers only. |
 | `read_candidate_messages` | `job_id`, 1–50 `message_ids`, `view=clean|full`, optional `run_id`, `cache_only`. Returns authorized message contents and metadata. |
 | `assign_candidate_messages` | `job_id`, message IDs, existing `case_id` or new `label`; optional `source_job_id`, `reassign`, `run_id`. Returns application ID and assigned messages. |
@@ -52,6 +54,53 @@ configuration. Both MCP representations contain the same business data. Clients
 can read `result.structuredContent`, falling back to parsing the first text block
 if structured content is unavailable. Use `get_diagnostics(trace_id)` to see
 timing and payload estimates for a compact call.
+
+## Batch review workflow
+
+1. Run `search_jobs` with the selected jobs, then page `get_review_batch`
+   using its `next_cursor`. Use `read_candidate_messages` for relevant bodies and
+   `read_application_history` when you need complete saved application rows.
+2. Send `prepare_analysis_batch` with a stable `request_id` per decision, the
+   selected `message_ids`, `assignments`, `facts` and optional `changes`.
+3. Call `apply_changes` with the returned proposal IDs. A completed no-change
+   item has no proposal. Confirmed proposals verify their saved facts and
+   advance analysis automatically.
+
+An assignment takes an existing `case_id`, or a new `case_key` and `label`.
+For a new application use that same key as the case `id` in both `facts` and
+`changes`. The server returns its persistent case ID. For example:
+
+```json
+{
+  "run_id": "RUN_ID",
+  "items": [{
+    "request_id": "review-018",
+    "job_id": "JOB_ID",
+    "message_ids": ["MSG_ID"],
+    "assignments": [{
+      "case_key": "november-application",
+      "label": "November application",
+      "message_ids": ["MSG_ID"]
+    }],
+    "facts": {"cases": [{"id": "november-application", "applied_date": "2026-11-06", "sources": ["MSG_ID"]}]},
+    "changes": {"cases": [{"id": "november-application", "applied_date": "2026-11-06", "sources": ["MSG_ID"]}]}
+  }]
+}
+```
+
+Omitting fields and phases preserves saved values. Use the individual tools for
+reassigning an existing message or moving it between jobs. For irrelevant
+candidates, include a decision with `message_id` and a specific `reason` in
+`facts.irrelevant`. Keep the same payload for an identical retry. A different
+payload with the same `request_id` is a conflict.
+
+When an apply result reports `state="applied"` and
+`analysis_state="applied_unfinished"`, inspect the evidence and retry the same
+`proposal_id`. A retry verifies the existing write. Conflicts and uncertain
+writes stay pending, and formatting changes require review.
+
+See the [synthetic review comparison](review-benchmark.md) for measured call
+counts and payload sizes.
 
 ## Proposals and facts
 

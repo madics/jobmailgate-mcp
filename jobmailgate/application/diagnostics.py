@@ -41,13 +41,18 @@ def doctor(online: bool) -> dict[str, Any]:
         )
     if online:
         checks["gmail_access"] = check(
-            lambda: gmail.service().users().getProfile(userId="me", fields="historyId").execute()
+            lambda: (
+                gmail.service(persist_credentials=False)
+                .users()
+                .getProfile(userId="me", fields="historyId")
+                .execute()
+            )
         )
         if is_sheets:
             checks["sheets_access"] = (
                 check(
                     lambda: sheets.execute(
-                        sheets.service()
+                        sheets.service(persist_credentials=False)
                         .spreadsheets()
                         .get(spreadsheetId=config.SPREADSHEET_ID, fields="spreadsheetId")
                     )

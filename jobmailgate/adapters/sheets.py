@@ -74,10 +74,12 @@ def execute(request: Any) -> Any:
         ) from None
 
 
-def service() -> Any:
+def service(*, persist_credentials: bool = True) -> Any:
     from jobmailgate import clients
-    from jobmailgate.sheets_auth import api
+    from jobmailgate.sheets_auth import api, credentials
 
+    if not persist_credentials:
+        return api("sheets", "v4", credentials(persist_credentials=False))
     return clients.get("sheets", lambda: api("sheets", "v4"))
 
 

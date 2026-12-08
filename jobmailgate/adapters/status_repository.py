@@ -1,5 +1,6 @@
 """Local SQLite queries for workspace status and write confirmation."""
 
+import json
 from typing import Any
 
 from jobmailgate import store
@@ -18,8 +19,20 @@ def record_confirmed(proposal_ids: list[str], source: str, account: str) -> None
 def read(source: str, account: str) -> dict[str, Any]:
     with store.connection() as con:
         scan = con.execute(
+            "WITH ranked AS (SELECT *,row_number() OVER (PARTITION BY job_id "
+            "ORDER BY completed_at DESC,rowid DESC) AS rank FROM discovery_checkpoints "
+            "WHERE source_id=? AND account=?) "
             "SELECT max(completed_at) AS at,count(*) AS scoped_jobs,sum(candidate_count) AS candidates "
-            "FROM discovery_checkpoints WHERE source_id=? AND account=?",
+            "FROM ranked WHERE rank=1",
+            (source, account),
+        ).fetchone()
+        latest = con.execute(
+            "SELECT json_extract(item.value,'$.job_id') AS job_id,"
+            "json_extract(item.value,'$.scan_window') AS window "
+            "FROM operation_runs o JOIN json_each(o.summary,'$.results') item "
+            "WHERE o.source_id=? AND o.account=? "
+            "AND json_extract(item.value,'$.scan_window.kind') <> 'cached' "
+            "ORDER BY json_extract(item.value,'$.scan_window.completed_at') DESC LIMIT 1",
             (source, account),
         ).fetchone()
         analysis = con.execute(
@@ -48,9 +61,11 @@ def read(source: str, account: str) -> dict[str, Any]:
             "AND o.source_id=? AND o.account=? ORDER BY p.created_at DESC LIMIT 100",
             (source, account),
         ).fetchall()
+    last_scan = {"job_id": latest["job_id"], **json.loads(latest["window"])} if latest else None
     return {
         "discovery": {
-            "last_successful_at": scan["at"],
+            "last_successful_at": last_scan["completed_at"] if last_scan else scan["at"],
+            "latest_window": last_scan,
             "scoped_jobs": scan["scoped_jobs"],
             "candidate_count": scan["candidates"] or 0,
             "coverage": "checkpointed_jobs_only",

@@ -94,4 +94,7 @@ def linked(proposal_ids: list[str]) -> dict[str, dict[str, Any]]:
 
 def update_state(analysis_id: str, state: str) -> None:
     with store.connection(write=True) as con:
-        con.execute("UPDATE analysis_plans SET state=? WHERE id=?", (state, analysis_id))
+        con.execute(
+            "UPDATE analysis_plans SET state=? WHERE id=? AND state<>'completed'",
+            (state, analysis_id),
+        )

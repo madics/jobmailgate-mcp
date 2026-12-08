@@ -130,7 +130,7 @@ def search_all_jobs(run_id: str = "") -> dict[str, Any]:
     if not entries:
         return {"results": []}
     with workbook.catalog_scope(entries):
-        return dict(runs.search_jobs([j["id"] for j in entries]))
+        return dict(runs.search_jobs([j["id"] for j in entries], scan="full"))
 
 
 @mcp.tool()
@@ -190,7 +190,7 @@ def propose_excel_changes(job_id: str, proposal_json: str, run_id: str = "") -> 
 @mcp.tool()
 def search_jobs(job_ids: list[str], mode: str = "updates") -> dict[str, Any]:
     """Search 1–500 catalog jobs. updates selects unfinished analysis; reconcile selects all. cached resumes account-scoped previously discovered candidates WITHOUT Gmail calls. Returns run_id/counts, never bodies. Pass run_id to later tools."""
-    return dict(runs.search_jobs(job_ids, mode))
+    return dict(runs.search_jobs(job_ids, mode, scan="auto" if mode == "cached" else "full"))
 
 
 @mcp.tool()
@@ -409,9 +409,7 @@ def create_server(api_version: str = "v2") -> Any:
     ) -> dict[str, Any]:
         """Discover selected catalog jobs; cached mode never calls Gmail. The result
         includes the ambiguity policy frozen for this run."""
-        return RunSummary.model_validate(runs.search_jobs(job_ids, mode, since, scan)).model_dump(
-            mode="json", exclude_none=True
-        )
+        return dict(runs.search_jobs(job_ids, mode, since, scan))
 
     @typed_tool(server, "search_all_jobs", CatalogSearch)
     def search_catalog(
@@ -422,16 +420,12 @@ def create_server(api_version: str = "v2") -> Any:
         if not entries:
             return {"results": []}
         with workbook.catalog_scope(entries):
-            return RunSummary.model_validate(
-                runs.search_jobs([entry["id"] for entry in entries], mode, since, scan)
-            ).model_dump(mode="json", exclude_none=True)
+            return dict(runs.search_jobs([entry["id"] for entry in entries], mode, since, scan))
 
     @typed_tool(server, "get_run_status", RunSummary)
     def get_run_status(run_id: str) -> dict[str, Any]:
         """Read a saved run without starting a Gmail search."""
-        return RunSummary.model_validate(runs.status(run_id)).model_dump(
-            mode="json", exclude_none=True
-        )
+        return dict(runs.status(run_id))
 
     @typed_tool(server, "prepare_analysis_batch", PreparedBatch)
     def prepare_analysis_batch(

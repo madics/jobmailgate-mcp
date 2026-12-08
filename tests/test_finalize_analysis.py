@@ -59,7 +59,7 @@ class ExcelFinalizationTests(AgentFixture, unittest.TestCase):
 
 
 class SheetsFinalizationTests(SheetsFixture, unittest.TestCase):
-    def test_format_changes_stay_unfinished_across_retries(self):
+    async def prepare(self, server):
         class Mailbox(FakeUsers):
             def list(self, **_):
                 return FakeRequest({"messages": [{"id": "unrelated"}]})
@@ -78,14 +78,45 @@ class SheetsFinalizationTests(SheetsFixture, unittest.TestCase):
             "changes": {"job_status": "4 Odbili me"},
         }
 
+        prepared = await server.call_tool(
+            "prepare_analysis_batch", {"run_id": run, "items": [item]}
+        )
+        plan = prepared.structuredContent["results"][0]
+        self.assertEqual(plan["state"], "prepared", plan)
+        return run, {"proposal_ids": [plan["proposal_id"]]}
+
+    def test_linked_sheets_write_finalizes_once(self):
         async def exercise():
             server = create_server()
-            prepared = await server.call_tool(
-                "prepare_analysis_batch", {"run_id": run, "items": [item]}
+            run, args = await self.prepare(server)
+            response = await server.call_tool("apply_changes", args)
+            self.assertFalse(response.isError, response.structuredContent)
+            self.assertEqual(
+                response.structuredContent["results"][0]["analysis_state"], "completed"
             )
-            plan = prepared.structuredContent["results"][0]
-            self.assertEqual(plan["state"], "prepared", plan)
-            args = {"proposal_ids": [plan["proposal_id"]]}
+            self.assertEqual(runs.status(run)["results"][0]["state"], "completed")
+
+        asyncio.run(exercise())
+        self.assertEqual(len(self.api.batches), 1)
+
+    def test_uncertain_write_keeps_linked_analysis_unfinished(self):
+        async def exercise():
+            server = create_server()
+            run, args = await self.prepare(server)
+            self.api.failure = "before"
+            response = await server.call_tool("apply_changes", args)
+            self.assertFalse(response.isError, response.structuredContent)
+            result = response.structuredContent["results"][0]
+            self.assertEqual((result["state"], result["analysis_state"]), ("uncertain", "pending"))
+            self.assertNotEqual(runs.status(run)["results"][0]["state"], "completed")
+
+        asyncio.run(exercise())
+        self.assertEqual(len(self.api.batches), 1)
+
+    def test_format_changes_stay_unfinished_across_retries(self):
+        async def exercise():
+            server = create_server()
+            _, args = await self.prepare(server)
             with patch(
                 "jobmailgate.adapters.sheets_writer.verify_presentation", return_value=False
             ):

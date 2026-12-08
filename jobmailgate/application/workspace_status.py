@@ -11,6 +11,13 @@ def status() -> dict[str, Any]:
     source = source_identity()
     account = mail_cache.account_key()
     return {
-        "source": {"backend": config.BACKEND, "source_id": source, "account_scope": account},
+        "source": {
+            "backend": config.BACKEND,
+            "document": config.SPREADSHEET_ID
+            if config.BACKEND == "sheets"
+            else config.WORKBOOK.name,
+            "source_id": source,
+            "account_scope": account,
+        },
         **status_repository.read(source, account),
     }

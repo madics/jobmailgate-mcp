@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/madics/jobmailgate-mcp/actions/workflows/checks.yml"><img src="https://github.com/madics/jobmailgate-mcp/actions/workflows/checks.yml/badge.svg?branch=main" alt="CI checks"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.13%20%7C%203.14-22d3ee?style=flat-square&amp;labelColor=0b1220" alt="Python 3.13 and 3.14"></a>
-  <a href="docs/tools.md"><img src="https://img.shields.io/badge/MCP-v2-a3e635?style=flat-square&amp;labelColor=0b1220" alt="MCP v2"></a>
+  <a href="docs/tools.md"><img src="https://img.shields.io/badge/JobMailGate_API-v2-a3e635?style=flat-square&amp;labelColor=0b1220" alt="JobMailGate API v2"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22d3ee?style=flat-square&amp;labelColor=0b1220" alt="MIT license"></a>
 </p>
 

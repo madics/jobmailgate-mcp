@@ -35,6 +35,7 @@ from jobmailgate.runtime import current as application
 
 repository = DiscoveryRepository()
 scans = ScanRepository()
+OVERLAP = timedelta(minutes=5)
 
 T = TypeVar("T")
 P = ParamSpec("P")
@@ -61,7 +62,7 @@ def automatic_boundary(key: ScanKey, mode: str, scan: str) -> int | None:
     if checkpoint is None:
         return None
     started = datetime.fromisoformat(str(checkpoint["scan_started_at"]))
-    return int((started.astimezone(timezone.utc) - timedelta(minutes=5)).timestamp() * 1000)
+    return int((started.astimezone(timezone.utc) - OVERLAP).timestamp() * 1000)
 
 
 def identifiers(values: object, label: str) -> None:
@@ -188,7 +189,12 @@ def search_jobs(
         session = (
             None
             if mode == "cached"
-            else {"users": gmail.service().users(), "queries": {}, "threads": {}}
+            else {
+                "users": gmail.service().users(),
+                "queries": {},
+                "threads": {},
+                "cache_since": None,
+            }
         )
         with workbook.catalog_scope(entries):
             for jid in job_ids:
@@ -219,6 +225,15 @@ def search_jobs(
                             found = {"total": len(known)}
                             allowed = known
                         else:
+                            assert session is not None
+                            start = datetime.fromisoformat(started_at)
+                            cache_since = session["cache_since"]
+                            # A shared response older than the next run's overlap
+                            # could hide mail arriving between the two job scans.
+                            if cache_since is None or start - cache_since >= OVERLAP:
+                                session["queries"].clear()
+                                session["threads"].clear()
+                                session["cache_since"] = start
                             found = agent_flow.search(
                                 jid, limit=100, _session=session, since_ms=effective, scope=key
                             )

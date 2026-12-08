@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- Page a run's authorized headers and application context with `get_review_batch`.
+- Prepare multiple jobs with `prepare_analysis_batch`. Each successful item has
+  durable facts, stable request and application identifiers, and a proposal when
+  the document needs changes.
+- Verify linked analyses after applying proposals. Retrying a confirmed write
+  resumes facts verification without resending the write.
+
 ## 0.3.0
 
 - Add incremental Gmail discovery and explicit UTC windows to JobMailGate API v2.
