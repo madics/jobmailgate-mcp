@@ -9,6 +9,9 @@ from jobmailgate import config
 from jobmailgate.domain.records import ProposalInput
 
 TRACE_ID: ContextVar[str | None] = ContextVar("jobmailgate_trace_id", default=None)
+ACTIVE_WRITE: ContextVar[tuple[Path, sqlite3.Connection] | None] = ContextVar(
+    "jobmailgate_active_write", default=None
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, company TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, row_number INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1);
@@ -32,7 +35,7 @@ CREATE TABLE IF NOT EXISTS run_documents(run_id TEXT PRIMARY KEY, document_id TE
 CREATE TABLE IF NOT EXISTS write_batches(id TEXT PRIMARY KEY, document_id TEXT NOT NULL, proposal_ids TEXT NOT NULL, before_state TEXT NOT NULL, plan TEXT NOT NULL, outcome TEXT NOT NULL, trace_id TEXT, created_at TEXT NOT NULL);
 """
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 _INITIALIZED: set[Path] = set()
 
 
@@ -109,6 +112,16 @@ def _migration_six(con: Any) -> None:
     con.execute("ALTER TABLE candidate_provenance ADD COLUMN assigned_case_id TEXT")
 
 
+def _migration_seven(con: Any) -> None:
+    con.execute("""CREATE TABLE analysis_plans(
+        id TEXT PRIMARY KEY, run_id TEXT NOT NULL, job_id TEXT NOT NULL,
+        request_id TEXT NOT NULL, digest TEXT NOT NULL, message_ids TEXT NOT NULL,
+        facts TEXT NOT NULL, note TEXT NOT NULL, case_ids TEXT NOT NULL,
+        proposal_id TEXT UNIQUE, state TEXT NOT NULL,
+        created_at TEXT NOT NULL, UNIQUE(run_id,request_id)
+    )""")
+
+
 MIGRATIONS = {
     1: _migration_one,
     2: _migration_two,
@@ -116,6 +129,7 @@ MIGRATIONS = {
     4: _migration_four,
     5: _migration_five,
     6: _migration_six,
+    7: _migration_seven,
 }
 
 
@@ -171,6 +185,12 @@ def initialize(state: Any = None) -> Any:
 def connection(write: bool = False, state: Any = None) -> Iterator[Any]:
     state = state or config.STATE
     path = state / "state.sqlite3"
+    active = ACTIVE_WRITE.get()
+    if active is not None:
+        if path.resolve() != active[0]:
+            raise RuntimeError("Cannot change state databases inside an atomic operation.")
+        yield active[1]
+        return
     if path.resolve() not in _INITIALIZED or not path.exists():
         # Compatibility for direct Python integrations. CLI initializes at startup.
         initialize(state)
@@ -188,6 +208,17 @@ def connection(write: bool = False, state: Any = None) -> Iterator[Any]:
         raise
     finally:
         con.close()
+
+
+@contextmanager
+def atomic_write() -> Iterator[Any]:
+    """Share one write transaction across repository operations in one synchronous item."""
+    with connection(write=True) as con:
+        token = ACTIVE_WRITE.set(((config.STATE / "state.sqlite3").resolve(), con))
+        try:
+            yield con
+        finally:
+            ACTIVE_WRITE.reset(token)
 
 
 class SQLiteRepository:
