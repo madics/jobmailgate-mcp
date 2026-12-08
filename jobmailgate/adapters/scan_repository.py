@@ -1,7 +1,8 @@
 """Account- and document-scoped discovery checkpoint storage."""
 
+import json
 from dataclasses import dataclass
-from typing import Iterable
+from typing import Any, Iterable
 
 from jobmailgate import store
 
@@ -15,26 +16,29 @@ class ScanKey:
 
 
 class ScanRepository:
-    def record_candidates(self, key: ScanKey, candidate_ids: Iterable[str]) -> None:
+    def headers(self, key: ScanKey, only_unread: bool = False) -> list[dict[str, Any]]:
+        with store.connection() as con:
+            rows = con.execute(
+                "SELECT p.header,p.read_at,p.assigned_case_id FROM candidate_provenance p "
+                "WHERE p.source_id=? AND p.account=? AND p.job_id=? AND p.header IS NOT NULL "
+                "AND (NOT ? OR p.read_at IS NULL) AND NOT EXISTS "
+                "(SELECT 1 FROM messages m WHERE m.job_id=p.job_id AND m.message_id=p.message_id "
+                "AND m.state='rejected') "
+                "ORDER BY CAST(json_extract(p.header,'$.metadata.internal_date') AS INTEGER),p.message_id",
+                (key.source_id, key.account, key.job_id, only_unread),
+            ).fetchall()
+        return [
+            {k: v for k, v in json.loads(row["header"]).items() if k != "source"}
+            | {"read_at": row["read_at"], "assigned_case_id": row["assigned_case_id"]}
+            for row in rows
+        ]
+
+    def record_reads(self, key: ScanKey, ids: Iterable[str]) -> None:
         with store.connection(write=True) as con:
             con.executemany(
-                "INSERT OR IGNORE INTO candidate_provenance VALUES(?,?,?,?,?)",
-                [
-                    (key.source_id, key.account, key.job_id, mid, store.now())
-                    for mid in set(candidate_ids)
-                ],
+                "UPDATE candidate_provenance SET read_at=? WHERE source_id=? AND account=? AND job_id=? AND message_id=?",
+                [(store.now(), key.source_id, key.account, key.job_id, mid) for mid in ids],
             )
-
-    def discovered_ids(self, key: ScanKey, started_at: str) -> set[str]:
-        """Headers persisted by one successful discovery call."""
-        with store.connection() as con:
-            return {
-                row[0]
-                for row in con.execute(
-                    "SELECT message_id FROM header_candidates WHERE job_id=? AND discovered_at=?",
-                    (key.job_id, started_at),
-                )
-            }
 
     def checkpoint(self, key: ScanKey) -> dict[str, object] | None:
         with store.connection() as con:
@@ -46,14 +50,14 @@ class ScanRepository:
             ).fetchone()
             return dict(row) if row else None
 
-    def candidate_ids(self, key: ScanKey) -> set[str]:
+    def candidate_ids(self, key: ScanKey, *, require_header: bool = False) -> set[str]:
         with store.connection() as con:
             return {
                 row[0]
                 for row in con.execute(
                     "SELECT message_id FROM candidate_provenance WHERE source_id=? "
-                    "AND account=? AND job_id=?",
-                    (key.source_id, key.account, key.job_id),
+                    "AND account=? AND job_id=? AND (NOT ? OR header IS NOT NULL)",
+                    (key.source_id, key.account, key.job_id, require_header),
                 )
             }
 
@@ -69,7 +73,7 @@ class ScanRepository:
         ids = set(candidate_ids)
         with store.connection(write=True) as con:
             con.executemany(
-                "INSERT OR IGNORE INTO candidate_provenance VALUES(?,?,?,?,?)",
+                "INSERT OR IGNORE INTO candidate_provenance(source_id,account,job_id,message_id,discovered_at) VALUES(?,?,?,?,?)",
                 [(key.source_id, key.account, key.job_id, mid, store.now()) for mid in ids],
             )
             con.execute(

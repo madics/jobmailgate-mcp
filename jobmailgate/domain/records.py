@@ -109,9 +109,17 @@ class WriteBatchResult(TypedDict):
     metrics: dict[str, int | float]
 
 
+class ScanWindow(TypedDict):
+    kind: str
+    since: str | None
+    started_at: str
+    completed_at: str
+
+
 class RunJobResult(TypedDict):
     job_id: str
     state: str
+    scan_window: NotRequired[ScanWindow]
     total_candidates: NotRequired[int]
     new_candidates: NotRequired[int]
     carried_unfinished: NotRequired[int]

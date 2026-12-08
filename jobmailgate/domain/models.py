@@ -126,9 +126,17 @@ class AnalysisFacts(Model):
     irrelevant: list[Irrelevant] = Field(default_factory=list)
 
 
+class ScanWindow(Model):
+    kind: Literal["cached", "explicit", "incremental", "full"]
+    since: str | None
+    started_at: str
+    completed_at: str
+
+
 class RunJob(Model):
     job_id: Identifier
     state: RunState
+    scan_window: ScanWindow | None = None
     total_candidates: int | None = None
     new_candidates: int | None = None
     carried_unfinished: int | None = None

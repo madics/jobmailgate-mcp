@@ -5,7 +5,7 @@ import json
 import logging
 import uuid
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Callable, Iterator, ParamSpec, TypeVar, cast
 
 from filelock import FileLock
@@ -49,7 +49,7 @@ def scan_key(job: Any) -> ScanKey:
 
     definition = json.dumps(header_search.queries(job), ensure_ascii=False, separators=(",", ":"))
     fingerprint = hashlib.sha256(
-        ("header-v2:" + config.START_DATE + ":" + definition).encode()
+        ("header-v3:" + config.START_DATE + ":" + definition).encode()
     ).hexdigest()
     return ScanKey(source_identity(), mail_cache.account_key(), job["id"], fingerprint)
 
@@ -195,23 +195,34 @@ def search_jobs(
                 try:
                     key = scan_key(by_id[jid])
                     config.STATE.mkdir(parents=True, exist_ok=True)
-                    lock_name = hashlib.sha256(repr(key).encode()).hexdigest()[:32]
+                    lock_name = hashlib.sha256(
+                        json.dumps([key.source_id, key.account, key.job_id]).encode()
+                    ).hexdigest()[:32]
                     with FileLock(str(config.STATE / ("scan-" + lock_name + ".lock")), timeout=30):
-                        known = scans.candidate_ids(key)
+                        known = scans.candidate_ids(key, require_header=True)
+                        found: dict[str, Any]
                         effective = lower_bound
                         if mode != "cached" and not since:
                             effective = automatic_boundary(key, mode, scan)
+                        effective_since = (
+                            datetime.fromtimestamp(effective / 1000, timezone.utc).isoformat()
+                            if effective is not None
+                            else datetime.combine(
+                                date.fromisoformat(config.START_DATE), time.min, timezone.utc
+                            ).isoformat()
+                            if config.START_DATE and mode != "cached"
+                            else None
+                        )
+                        started_at = store.now()
                         if mode == "cached":
                             # Previously scoped candidates only; never create a Gmail client.
-                            count = repository.cached_count(mail_cache.account_key(), jid)
-                            found = {"total": count}
+                            found = {"total": len(known)}
                             allowed = known
                         else:
-                            started_at = store.now()
                             found = agent_flow.search(
-                                jid, limit=100, _session=session, since_ms=effective
+                                jid, limit=100, _session=session, since_ms=effective, scope=key
                             )
-                            current = scans.discovered_ids(key, str(found["last_successful_scan"]))
+                            current = set(found["discovered_ids"])
                             allowed = current | known
                         ids, pending = repository.save_candidates(
                             run_id,
@@ -221,25 +232,30 @@ def search_jobs(
                             analysis.VERSION,
                             lower_bound if since else None,
                             allowed,
+                            key,
                         )
-                        if mode != "cached" and since:
-                            scans.record_candidates(key, current)
                         if mode != "cached" and not since:
                             scans.save_success(
                                 key,
                                 scan_started_at=started_at,
-                                lower_bound=(
-                                    datetime.fromtimestamp(
-                                        effective / 1000, timezone.utc
-                                    ).isoformat()
-                                    if effective is not None
-                                    else config.START_DATE or None
-                                ),
+                                lower_bound=effective_since,
                                 candidate_ids=current,
                             )
                     results.append(
                         {
                             "job_id": jid,
+                            "scan_window": {
+                                "kind": "cached"
+                                if mode == "cached"
+                                else "explicit"
+                                if since
+                                else "incremental"
+                                if effective is not None
+                                else "full",
+                                "since": effective_since,
+                                "started_at": started_at,
+                                "completed_at": store.now(),
+                            },
                             "total_candidates": found["total"],
                             "new_candidates": len(current - known) if mode != "cached" else 0,
                             "carried_unfinished": len(set(ids) - (current - known))

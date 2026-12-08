@@ -7,6 +7,7 @@ from typing import Any, Iterator
 
 from jobmailgate import store
 from jobmailgate.adapters import sql
+from jobmailgate.adapters.scan_repository import ScanKey
 
 
 def headers(
@@ -35,7 +36,9 @@ def headers(
         ]
 
 
-def discovery_context(job_id: str) -> tuple[set[str], set[str], list[str]]:
+def discovery_context(
+    job_id: str, scope: ScanKey | None = None
+) -> tuple[set[str], set[str], list[str]]:
     with store.connection() as con:
         old = {
             r["message_id"]
@@ -49,6 +52,18 @@ def discovery_context(job_id: str) -> tuple[set[str], set[str], list[str]]:
             r["thread_id"]
             for r in con.execute(sql.ASSIGNMENTS__SEARCH_IN_CATALOG_SELECT_3, (job_id, job_id))
         ]
+        if scope is not None:
+            threads = [
+                row[0]
+                for row in con.execute(
+                    "SELECT DISTINCT json_extract(p.header,'$.metadata.thread_id') AS thread "
+                    "FROM candidate_provenance p WHERE source_id=? AND account=? AND job_id=? "
+                    "AND thread<>'' AND (assigned_case_id IS NOT NULL OR EXISTS "
+                    "(SELECT 1 FROM messages m WHERE m.job_id=p.job_id AND m.message_id=p.message_id "
+                    "AND m.state='approved'))",
+                    (scope.source_id, scope.account, job_id),
+                )
+            ]
         return old, rejected, threads
 
 
@@ -58,12 +73,27 @@ def save_discovery(
     start_date: str,
     started: str,
     partial: bool = False,
+    scope: ScanKey | None = None,
 ) -> None:
     with store.connection(write=True) as con:
         if not partial:
             con.execute(sql.ASSIGNMENTS__SEARCH_IN_CATALOG_UPDATE, (job_id,))
         for item in candidates:
             meta = item["metadata"]
+            if scope is not None:
+                con.execute(
+                    "INSERT INTO candidate_provenance(source_id,account,job_id,message_id,discovered_at,header) "
+                    "VALUES(?,?,?,?,?,?) ON CONFLICT(source_id,account,job_id,message_id) "
+                    "DO UPDATE SET discovered_at=excluded.discovered_at,header=excluded.header",
+                    (
+                        scope.source_id,
+                        scope.account,
+                        job_id,
+                        meta["id"],
+                        started,
+                        json.dumps(item, ensure_ascii=False),
+                    ),
+                )
             con.execute(
                 sql.ASSIGNMENTS__SEARCH_IN_CATALOG_INSERT,
                 (
@@ -102,6 +132,24 @@ def record_reads(job_id: str, message_ids: list[str]) -> None:
 class AssignmentTransaction:
     def __init__(self, connection: sqlite3.Connection) -> None:
         self.connection = connection
+
+    def scoped_read(self, scope: ScanKey, mid: str) -> bool:
+        return bool(
+            self.connection.execute(
+                "SELECT 1 FROM candidate_provenance WHERE source_id=? AND account=? AND job_id=? "
+                "AND message_id=? AND header IS NOT NULL AND read_at IS NOT NULL",
+                (scope.source_id, scope.account, scope.job_id, mid),
+            ).fetchone()
+        )
+
+    def save_scoped_assignment(self, scope: ScanKey, job_id: str, mid: str, case_id: str) -> None:
+        self.connection.execute(
+            "INSERT INTO candidate_provenance(source_id,account,job_id,message_id,discovered_at,header,read_at,assigned_case_id) "
+            "SELECT source_id,account,?,message_id,discovered_at,header,read_at,? FROM candidate_provenance "
+            "WHERE source_id=? AND account=? AND job_id=? AND message_id=? "
+            "ON CONFLICT(source_id,account,job_id,message_id) DO UPDATE SET assigned_case_id=excluded.assigned_case_id",
+            (job_id, case_id, scope.source_id, scope.account, scope.job_id, mid),
+        )
 
     def case_exists(self, job_id: str, case_id: str) -> bool:
         return bool(

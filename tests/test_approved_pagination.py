@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from helpers.gmail import AgentFixture
 
-from jobmailgate import store
+from jobmailgate import mail_cache, runs, store
 from jobmailgate.mcp_server import create_server
 
 
@@ -17,6 +17,14 @@ class ApprovedPaginationTests(AgentFixture, unittest.TestCase):
                 "INSERT INTO messages(job_id,message_id,thread_id,state,case_id,snapshot) VALUES(?,?,?,?,?,?)",
                 [
                     (job, mid, "", "approved", "case", json.dumps({"internal_date": 1700000000000}))
+                    for mid in ("m1", "m2", "m3")
+                ],
+            )
+            con.executemany(
+                "INSERT INTO candidate_provenance(source_id,account,job_id,message_id,discovered_at,header) "
+                "VALUES(?,?,?,?,?,?)",
+                [
+                    (runs.source_identity(), mail_cache.account_key(), job, mid, store.now(), "{}")
                     for mid in ("m1", "m2", "m3")
                 ],
             )

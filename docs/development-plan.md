@@ -102,6 +102,11 @@ Acceptance: delivery mutation cannot skip messages; only returned messages deliv
 Configurable FIFO, frozen run policy, short shared instructions and clarified names.
 Acceptance: needs_attention default, explicit FIFO inference, instruction budget.
 
+## C11a — fix(search): enforce authorization when reusing saved candidates
+Close the release review gap where legacy header and read records could be reused
+through V2 after an account change. Require scope on candidate access without
+assigning unknown historical records to the current account.
+
 ## C11 — chore(release): validate and document version 0.3.0
 Synthetic incremental/full comparisons, setup/migration examples, metadata and terminology.
 Acceptance: full checks and isolated wheel smoke; record measured comparisons.

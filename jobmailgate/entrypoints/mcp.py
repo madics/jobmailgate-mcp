@@ -283,10 +283,15 @@ def create_server(api_version: str = "v2") -> Any:
             if row["state"] == "error":
                 raise ValueError(row["error"])
             run_id = summary["run_id"]
+        details = next((entry for entry in summary["results"] if entry["job_id"] == job_id), None)
         return {
             **runs.list_headers(run_id, job_id, offset, limit, only_unread),
             "ambiguous_rejection_policy": summary.get("ambiguous_rejection_policy"),
             "rejection_policy_version": summary.get("rejection_policy_version"),
+            "scan_window": details.get("scan_window") if details else None,
+            "new_candidates": details.get("new_candidates") if details else None,
+            "carried_unfinished": details.get("carried_unfinished") if details else None,
+            "analysis_candidates": details.get("analysis_candidates") if details else None,
         }
 
     for name in names:

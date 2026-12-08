@@ -12,7 +12,7 @@ from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent
 
 from . import clients, metrics, store
-from .runtime import current
+from .runtime import SCOPED_CANDIDATES, current
 
 
 def serialized(value: Any) -> str:
@@ -53,6 +53,7 @@ class TracedFastMCP(FastMCP):
         measurement_values: dict[str, int | float] = {}
         metrics_token = metrics.CURRENT.set(measurement_values)
         clients_token = clients.CURRENT.set({})
+        scope_token = SCOPED_CANDIDATES.set(self.api_version == "v2")
         started = time.perf_counter()
         try:
             store.audit("mcp_tool_started", tool=name, job_id=arguments.get("job_id"))
@@ -151,6 +152,7 @@ class TracedFastMCP(FastMCP):
                 isError=error_type is not None,
             )
         finally:
+            SCOPED_CANDIDATES.reset(scope_token)
             clients.CURRENT.reset(clients_token)
             metrics.CURRENT.reset(metrics_token)
             store.TRACE_ID.reset(context_token)

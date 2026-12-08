@@ -5,7 +5,7 @@ from typing import Any, Literal
 from pydantic import Field
 
 from .errors import ErrorInfo
-from .models import Job, Model, RunJob, RunState, ToolMetadata, Trace, WriteState
+from .models import Job, Model, RunJob, RunState, ScanWindow, ToolMetadata, Trace, WriteState
 
 
 class ToolResult(ToolMetadata):
@@ -32,6 +32,9 @@ class HeaderPage(ToolResult):
     last_successful_scan: str | None = None
     ambiguous_rejection_policy: Literal["needs_attention", "fifo"] | None = None
     rejection_policy_version: int | None = None
+    scan_window: ScanWindow | None = None
+    carried_unfinished: int | None = None
+    analysis_candidates: int | None = None
 
 
 class Messages(ToolResult):

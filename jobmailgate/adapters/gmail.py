@@ -160,6 +160,7 @@ def approved_page(
     import json
 
     from jobmailgate import mail_cache
+    from jobmailgate.runtime import SCOPED_CANDIDATES
 
     job = workbook.job(job_id)
     with store.connection() as con:
@@ -170,6 +171,17 @@ def approved_page(
             AND NOT EXISTS (SELECT 1 FROM messages m WHERE m.job_id=a.job_id AND m.message_id=a.message_id AND m.state IN ('approved','rejected'))""",
             (job_id, job_id),
         ).fetchall()
+        if SCOPED_CANDIDATES.get():
+            source = config.workspace_id(config.BACKEND, config.WORKBOOK, config.SPREADSHEET_ID)
+            trusted = {
+                row["message_id"]
+                for row in con.execute(
+                    "SELECT message_id FROM candidate_provenance "
+                    "WHERE source_id=? AND account=? AND job_id=? AND header IS NOT NULL",
+                    (source, mail_cache.account_key(), job_id),
+                )
+            }
+            rows = [row for row in rows if row["message_id"] in trusted]
         if new_only:
             seen = {
                 (r["message_id"], r["case_id"])
