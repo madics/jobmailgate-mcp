@@ -201,6 +201,8 @@ def assign(
     label: str = "",
     source_job_id: str = "",
     reassign: bool = False,
+    *,
+    new_case_id: str | None = None,
 ) -> AssignmentResult:
     _ids(message_ids)
     workbook.job(job_id)
@@ -241,7 +243,7 @@ def assign(
                     "Message is already assigned to another case; explicitly set reassign=true."
                 )
         if not case_id:
-            case_id = uuid.uuid4().hex
+            case_id = new_case_id or uuid.uuid4().hex
             transaction.create_case(job_id, case_id, label.strip())
         for mid in message_ids:
             transaction.save_assignment(job_id, source_job_id, mid, case_id)

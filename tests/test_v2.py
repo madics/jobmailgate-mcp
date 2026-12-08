@@ -45,7 +45,7 @@ class Contracts(SheetsFixture, unittest.TestCase):
             v1 = {tool.name for tool in await create_server("v1").list_tools()}
             v2 = {tool.name for tool in await create_server("v2").list_tools()}
             self.assertEqual(len(v1), 14)
-            self.assertEqual(len(v2), 18)
+            self.assertEqual(len(v2), 19)
             self.assertIn("propose_excel_changes", v1)
             self.assertNotIn("propose_excel_changes", v2)
             self.assertTrue({"propose_changes", "get_run_status"} <= v2)

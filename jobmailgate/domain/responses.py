@@ -123,3 +123,19 @@ class ReviewBatch(ToolResult):
     run_id: str
     candidates: list[dict[str, Any]]
     next_cursor: str | None
+
+
+class BatchItemResult(Model):
+    request_id: str
+    job_id: str
+    state: Literal["prepared", "completed", "error", "applied_unfinished", "format_changed"]
+    analysis_id: str | None = None
+    proposal_id: str | None = None
+    case_ids: dict[str, str] | None = None
+    reused: bool | None = None
+    error: ErrorInfo | None = None
+
+
+class PreparedBatch(ToolResult):
+    run_id: str
+    results: list[BatchItemResult]

@@ -325,6 +325,8 @@ def complete(
     outcome: str,
     note: str = "",
     facts_json: str = "",
+    *,
+    analysis_id: str | None = None,
 ) -> CompletionResult:
     if outcome not in ("no_change", "proposal_created", "needs_attention"):
         raise ValueError("Invalid analysis outcome.")
@@ -363,7 +365,7 @@ def complete(
             mail_cache.account_key(),
             outcome,
             note,
-            dict(facts),
+            {"analysis_id": analysis_id} if analysis_id else dict(facts),
             analysis.VERSION,
             ids,
         )
@@ -374,7 +376,7 @@ def complete(
         message_ids=message_ids,
         outcome=outcome,
         note=note,
-        facts=facts,
+        **({"analysis_id": analysis_id} if analysis_id else {"facts": facts}),
         version=analysis.VERSION,
     )
     return {"run_id": run_id, "job_id": job_id, "state": state, "remaining": len(ids - done)}

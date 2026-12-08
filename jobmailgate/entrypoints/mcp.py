@@ -1,7 +1,9 @@
 """Scoped local MCP server with validated, journaled writes and optional review UI."""
 
 import json
-from typing import Any, cast
+from typing import Annotated, Any, cast
+
+from pydantic import Field
 
 from jobmailgate import agent_flow, batch, catalog, gmail, presentation, runs, workbook
 from jobmailgate.domain.records import ProposalInput
@@ -219,7 +221,14 @@ def create_server(api_version: str = "v2") -> Any:
         return mcp
     if api_version != "v2":
         raise ValueError("api_version must be v1 or v2")
-    from jobmailgate.domain.models import AnalysisFacts, Proposal, RunSummary, WriteResult
+    from jobmailgate.domain.analysis_plans import AnalysisItem
+    from jobmailgate.domain.models import (
+        AnalysisFacts,
+        Identifier,
+        Proposal,
+        RunSummary,
+        WriteResult,
+    )
 
     server = TracedFastMCP(
         "JobMailGate MCP",
@@ -248,6 +257,7 @@ def create_server(api_version: str = "v2") -> Any:
         History,
         Messages,
         Prepared,
+        PreparedBatch,
         Review,
         ReviewBatch,
         WorkspaceStatus,
@@ -422,6 +432,20 @@ def create_server(api_version: str = "v2") -> Any:
         return RunSummary.model_validate(runs.status(run_id)).model_dump(
             mode="json", exclude_none=True
         )
+
+    @typed_tool(server, "prepare_analysis_batch", PreparedBatch)
+    def prepare_analysis_batch(
+        run_id: Identifier, items: Annotated[list[AnalysisItem], Field(min_length=1, max_length=20)]
+    ) -> dict[str, Any]:
+        """Save one decision per job (up to 20 jobs and 1 MiB) without writing the document.
+
+        Use stable request IDs. Create applications with case_key and label, and use
+        that key in the fact and change case IDs. Read assigned messages first.
+        Submit prepared proposal IDs to apply_changes.
+        """
+        from jobmailgate.application.prepare_analysis import prepare_batch
+
+        return prepare_batch(run_id, items)
 
     @typed_tool(server, "get_review_batch", ReviewBatch)
     def get_review_batch(run_id: str, cursor: str = "", limit: int = 50) -> dict[str, Any]:
