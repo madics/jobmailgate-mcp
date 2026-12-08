@@ -277,6 +277,7 @@ def create_server(api_version: str = "v2") -> Any:
         CatalogPage,
         CatalogSearch,
         Completed,
+        Diagnostics,
         HeaderPage,
         History,
         Messages,
@@ -387,6 +388,13 @@ def create_server(api_version: str = "v2") -> Any:
         return RunSummary.model_validate(runs.status(run_id)).model_dump(
             mode="json", exclude_none=True
         )
+
+    @typed_tool(server, "get_diagnostics", Diagnostics)
+    def get_diagnostics(trace_id: str) -> dict[str, Any]:
+        """Look up timing and payload estimates for a completed local MCP call."""
+        from jobmailgate.adapters.diagnostic_store import lookup
+
+        return lookup(trace_id)
 
     @typed_tool(server, "get_workspace_status", WorkspaceStatus)
     def get_workspace_status() -> dict[str, Any]:

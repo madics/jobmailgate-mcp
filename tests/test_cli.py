@@ -57,7 +57,7 @@ class CommandLine(unittest.TestCase):
                         await session.initialize()
                         result = await session.list_tools()
                         names = {tool.name for tool in result.tools}
-                        self.assertEqual(len(names), 16)
+                        self.assertEqual(len(names), 17)
                         self.assertIn("search_job", names)
                         self.assertIn("propose_changes", names)
                         self.assertTrue(

@@ -103,3 +103,9 @@ class WorkspaceStatus(ToolResult):
     writes: dict[str, Any]
     unfinished_runs: list[dict[str, str]]
     pending_proposal_ids: list[str]
+
+
+class Diagnostics(ToolResult):
+    call: Trace
+    payload_bytes: dict[str, int | None]
+    measurement_scope: str
