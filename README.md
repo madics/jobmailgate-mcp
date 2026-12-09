@@ -96,6 +96,8 @@ Google requires a one-time OAuth setup using your own Cloud project. Gmail uses 
 
 **Follow the [complete setup guide](docs/setup.md)** for configuration, API enablement, authorization, and a disposable-copy verification. The guide explains each Google step before you run it.
 
+After setup, run `jobmailgate --config C:/private/jobmailgate.json doctor` with your own configuration path. The local check covers the configured document, database and token files. Run it with `--online` after authorization if you also want to verify access to Gmail and, for the Sheets backend, the configured spreadsheet.
+
 ### 3. Add the server to your MCP client
 
 After setup, use this executable and argument sequence in your client's MCP configuration:
@@ -105,6 +107,12 @@ jobmailgate --config C:/private/jobmailgate.json serve --api-version v2
 ```
 
 Use an absolute path to your private configuration file and adapt the path to your system. Client configuration formats differ; see [MCP registration](docs/setup.md#6-register-the-mcp-server).
+
+Ask your agent to confirm the connection before your first search:
+
+> Call `get_workspace_status` and tell me which backend and document it reports.
+
+Compare `source.backend` and `source.document` with your configuration. Expect `xlsx` and your workbook filename, or `sheets` and your spreadsheet ID. A fresh workspace has no saved search, analysis or write history yet.
 
 <details>
 <summary>Launching from a checkout or upgrading an existing setup</summary>

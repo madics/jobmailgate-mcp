@@ -78,6 +78,18 @@ This command creates a Google Drive copy, tests changes there and compares the s
 
 ## 6. Register the MCP server
 
+Before registration, check the same private configuration you will pass to the server:
+
+```powershell
+jobmailgate --config C:/private/jobmailgate.json doctor
+```
+
+This checks local configuration, document settings, the database and token files. A
+new workspace may report `database: not_initialized` until it first uses local state.
+After authorization, add `--online` after `doctor` to verify Gmail access and, for
+the Sheets backend, access to the configured spreadsheet. The online check uses
+stored authorization and performs read-only checks without opening an OAuth dialog.
+
 Your MCP client launches a child process and exchanges messages over stdio. This is not a publicly hosted endpoint. Configure `jobmailgate` as the executable and these separate arguments:
 
 ```text
@@ -88,9 +100,15 @@ serve
 v2
 ```
 
-Use the executable's full path if the client does not inherit your terminal PATH. A checkout can instead use `uv` with the argument list shown in the README. Restart the MCP connection after changing the executable, arguments or API version. V2 exposes 15 tools; v1 exposes 14.
+Use the executable's full path if the client does not inherit your terminal PATH. A checkout can instead use `uv` with the argument list shown in the README. Restart the MCP connection after changing the executable, arguments or API version. JobMailGate API v2 exposes 19 tools and v1 exposes 14.
 
 If you use Codex, register these executable/argument values through its MCP configuration. Project-scoped registration limits availability to that project; client tool-approval settings are separate from server-side validation.
+
+Ask the agent to call `get_workspace_status` and report `source.backend` and
+`source.document`. Compare these with your chosen backend and workbook filename
+or spreadsheet ID. A fresh workspace has no saved search, analysis or write history.
+This status tool reads local state. Use the online doctor check above to verify
+Google access.
 
 ## 7. Later sessions
 
