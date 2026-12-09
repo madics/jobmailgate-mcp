@@ -68,8 +68,8 @@ flowchart LR
 
 1. **Select jobs** from the current catalog and discover candidate headers.
 2. **Read selected candidates** and connect messages to the correct role and application attempt.
-3. **Prepare and apply updates** with dates, sources, notes, and selection phases.
-4. **Complete the analysis** after the facts are saved, so the next run can focus on unfinished work.
+3. **Prepare decisions** with dates, sources, notes, and selection phases. Apply any proposals returned for changes to the catalog.
+4. **Check the outcome.** The server verifies the saved facts before completing analysis, so the next run can focus on unfinished work.
 
 JobMailGate runs locally as a stdio MCP server. Your MCP client supplies the agent. The server does not call a language model or schedule periodic updates.
 
@@ -131,9 +131,11 @@ Read [migration and recovery](docs/migration.md) before upgrading a live install
 
 ## Try it with your agent
 
-> Use JobMailGate to check the jobs marked `3 Cekam`. Review candidate headers, read relevant messages, and update applications, dates, and interview stages with sources. Save new evidence even when the status is unchanged. Apply age-based rejection only if I explicitly request it.
+> Use JobMailGate to check for updates to the job titled `Example job title`. Review the candidate headers and read the messages you need to establish what happened. You may apply verified updates for this job, with source messages for application dates, statuses and interview stages. Save new evidence even when the status is unchanged. Apply age-based rejection only if I explicitly request it.
 
-`3 Cekam` is an example status label. Use the exact labels in your catalog; the server keeps them as text.
+Replace `Example job title` with a title in your catalog. If more than one job matches, identify the intended listing by company before searching.
+
+The first automatic search establishes a baseline for that job. Later searches use the checkpoint to look for new messages and include previously discovered candidates with unfinished analysis.
 
 Validated writes apply without a second confirmation dialog. The optional local review UI is available for inspection and manual corrections.
 
@@ -141,16 +143,14 @@ Validated writes apply without a second confirmation dialog. The optional local 
 <summary>The tool sequence behind that request</summary>
 
 ```text
-list_jobs -> search_jobs -> list_header_candidates -> read_candidate_messages
-          -> assign_candidate_messages -> propose_changes -> apply_changes
-          -> complete_job_analysis
+list_jobs -> search_jobs -> get_review_batch
 ```
 
-Pass the returned `run_id` through the workflow. Reading a message does not finish its analysis. Completion checks that the reported facts are saved; unknown dates remain empty with an explanation.
+Pass the returned `run_id` to `get_review_batch` and follow its `next_cursor` while another page exists. If the search succeeds and there are no candidates to process, stop. Otherwise, use `read_candidate_messages` for relevant bodies, then submit the decisions with `prepare_analysis_batch`. Preparation saves work locally. Call `apply_changes` only for proposal IDs returned by successful preparation. A verified no-change decision finishes during preparation. Successful linked writes verify the saved facts before completing analysis. Report any errors or unfinished work.
 
 For recovery without Gmail calls, use `search_jobs(mode="cached")` and `read_candidate_messages(cache_only=true)`. Missing cached bodies fail explicitly.
 
-See the [full MCP tool reference](docs/tools.md) for arguments, payloads, limits, and error states.
+See the [full batch example](docs/tools.md#batch-review-workflow) and the [individual tool contracts](docs/tools.md#versions) for arguments, limits and advanced operations.
 
 </details>
 

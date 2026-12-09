@@ -1,12 +1,12 @@
 # Development checkpoint
 
 - Roadmap version: 2
-- Completed through: C18
-- Active step: C19
-- Status: in progress
+- Completed through: C19
+- Active step: none
+- Status: complete
 - Starting revision: 0db3c11
 - Branch: feat/mcp-workflow-improvements
-- Next action: Update the first agent example to use automatic discovery and batch review.
-- Implemented: Documented local and online doctor checks and confirmation of the configured workspace after MCP registration.
-- Validation: With temporary Excel configuration, offline doctor reported a valid document and MCP returned the expected workbook filename. Full gate passed with 195 tests and 86% coverage.
+- Next action: None for the documentation roadmap.
+- Implemented: Corrected 0.4.0 installation and API v1 wording, documented workspace checks and led with single-job incremental batch review.
+- Validation: Clean remote clone and isolated CLI install passed. Offline doctor and MCP status matched a synthetic Excel catalog. Stdio schemas matched the documented V2 arguments and defaults. Each step passed the full gate with 195 tests and 86% coverage, including empty review, no-change completion and confirmed write.
 - Blockers: none.
