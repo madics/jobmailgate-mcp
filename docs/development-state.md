@@ -1,13 +1,12 @@
 # Development checkpoint
 
 - Roadmap version: 2
-- Completed through: C16
-- Active step: none
-- Status: complete
+- Completed through: C17
+- Active step: C18
+- Status: in progress
 - Starting revision: 0db3c11
 - Branch: feat/mcp-workflow-improvements
-- Next action: None for implementation. Production rollout is separate from local release validation.
-- Implemented: 0.4.0 metadata, workflow docs, equivalent-outcome benchmark, explicit scan reporting, bounded shared Gmail cache and end-to-end backend tests.
-- Validation: Full gate passed (195 tests, 86% coverage), 0.4.0 wheel inspected and installed, and both launchers/interfaces passed offline smoke. Excel and Sheets workflow tests used synthetic data.
+- Next action: Document the local doctor and MCP workspace checks.
+- Implemented: Corrected the quick-start branch and API v1 wording. Added C17–C19 to the roadmap.
+- Validation: Clean remote clone, isolated uv install of 0.4.0 and CLI help passed. Full gate passed with 195 tests and 86% coverage.
 - Blockers: none.
-- Deviations: Added a reusable check runner and C11a authorization checks. Private FIFO was verified locally. No live Sheets or publication actions were performed.

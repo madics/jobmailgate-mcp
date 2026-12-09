@@ -79,8 +79,10 @@ You need **Python 3.13 or 3.14**, [uv](https://docs.astral.sh/uv/getting-started
 
 ### 1. Install
 
+These commands install the JobMailGate 0.4.0 development branch.
+
 ```sh
-git clone https://github.com/madics/jobmailgate-mcp.git
+git clone --branch feat/mcp-workflow-improvements --single-branch https://github.com/madics/jobmailgate-mcp.git
 cd jobmailgate-mcp
 uv tool install . --python 3.13
 jobmailgate --help
@@ -113,7 +115,7 @@ From a checkout, every command also works as `uv run python -m jobmailgate`. A c
 uv run --project C:/tools/jobmailgate-mcp python -m jobmailgate --config C:/private/jobmailgate.json serve --api-version v2
 ```
 
-Existing `jobtracker` launchers, `server.py`, `JOB_STATUS_*` variables, and `job-status.json` files remain supported. Existing authentication and state directories are reused. MCP v1 remains available throughout 0.2.x with `serve --api-version v1`.
+Existing `jobtracker` launchers, `server.py`, `JOB_STATUS_*` variables, and `job-status.json` files remain supported. Existing authentication and state directories are reused. The JobMailGate API v1 compatibility interface is available with `serve --api-version v1`.
 
 Read [migration and recovery](docs/migration.md) before upgrading a live installation.
 

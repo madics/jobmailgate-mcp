@@ -131,6 +131,18 @@ Acceptance: applied-but-unfinished, idempotent recovery, partial/uncertain outco
 Preferred workflow, end-to-end comparisons, metadata and complete checkpoint.
 Acceptance: both backends/APIs/launchers, full checks, wheel smoke and recovery tests.
 
+## C17 — docs(setup): install the documented 0.4.0 branch
+Point the quick start to the 0.4.0 development branch and clarify API v1 availability.
+Acceptance: clean clone of the named remote branch, isolated uv install and CLI help.
+
+## C18 — docs(setup): verify the configured workspace before first use
+Document local doctor checks and confirm the expected catalog through MCP after registration.
+Acceptance: offline doctor and MCP workspace status agree with a synthetic catalog.
+
+## C19 — docs(workflow): lead with the incremental batch review
+Lead with a single job, automatic discovery and the batch workflow, including write authorization.
+Acceptance: V2 tool schemas and synthetic empty, no-change and confirmed-write cases.
+
 ## Rollout
 Stop old servers, back up state, upgrade, restart MCP and inspect actual tool schemas.
 Preserve private FIFO preference without committing private configuration. Do not
