@@ -136,6 +136,9 @@ def prepare_batch(run_id: str, items: list[AnalysisItem]) -> dict[str, Any]:
     if size > 1024 * 1024:
         raise ValueError("The analysis batch must fit within 1 MiB.")
     with runs.scope(run_id):
+        from jobmailgate.application.discovery import require_discovery_completed
+
+        require_discovery_completed(run_id)
         results = []
         token = SCOPED_CANDIDATES.set(True)
         try:

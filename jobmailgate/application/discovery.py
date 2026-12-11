@@ -21,9 +21,11 @@ from jobmailgate import (
     store,
     workbook,
 )
+from jobmailgate.adapters.database import atomic_write
 from jobmailgate.adapters.discovery_repository import DiscoveryRepository
 from jobmailgate.adapters.scan_repository import ScanKey, ScanRepository
 from jobmailgate.domain.records import (
+    ActiveCatalogRow,
     AnalysisFactsInput,
     CompletionResult,
     DiscoveryResult,
@@ -131,6 +133,7 @@ def history(run_id: str, job_id: str) -> list[HistoryRow]:
 
 def status(run_id: str) -> DiscoveryResult:
     with scope(run_id):
+        work = repository.work(run_id)
         row, jobs = repository.status(run_id)
         saved = (
             json.loads(row["summary"])
@@ -138,6 +141,24 @@ def status(run_id: str) -> DiscoveryResult:
             else {"run_id": run_id, "mode": row["mode"], "results": []}
         )
         by_id = {r["job_id"]: r for r in saved["results"]}
+        if work is not None:
+            from jobmailgate.application.search_worker import observed_state
+
+            failed = [job["job_id"] for job in jobs if job["state"] == "error"]
+            remaining = sum(job["discovery_result"] is None for job in jobs)
+            saved["search_progress"] = {
+                "state": observed_state(run_id, work["state"]),
+                "total": len(jobs),
+                "succeeded": len(jobs) - remaining - len(failed),
+                "failed": len(failed),
+                "remaining": remaining,
+                "failed_job_ids": failed,
+            }
+            by_id = dict(
+                (job["job_id"], json.loads(job["discovery_result"]))
+                for job in jobs
+                if job["discovery_result"]
+            )
         saved["ambiguous_rejection_policy"] = row["rejection_policy"]
         saved["rejection_policy_version"] = row["rejection_policy_version"]
         saved["results"] = [
@@ -155,6 +176,12 @@ def status(run_id: str) -> DiscoveryResult:
             for j in jobs
         ]
         return cast(DiscoveryResult, saved)
+
+
+def require_discovery_completed(run_id: str) -> None:
+    work = repository.work(run_id)
+    if work is not None and work["state"] != "completed":
+        raise ValueError("Discovery is unfinished. Use get_run_status before reviewing candidates.")
 
 
 def validate_window(mode: str, since: str, scan: str) -> int | None:
@@ -226,14 +253,12 @@ def search_jobs(
     job_ids: list[str], mode: str = "updates", since: str = "", scan: str = "auto"
 ) -> DiscoveryResult:
     identifiers(job_ids, "job_ids")
-    lower_bound = validate_window(mode, since, scan)
+    validate_window(mode, since, scan)
     rejection_policy = application().settings.ambiguous_rejection_policy
     run_id = uuid.uuid4().hex
-    results: list[RunJobResult] = []
     with metrics.collect() as measurements:
         entries, _ = workbook.refresh()
-        by_id = {j["id"]: j for j in entries}
-        if any(jid not in by_id for jid in job_ids):
+        if not set(job_ids) <= {job["id"] for job in entries}:
             raise ValueError("All jobs must belong to the current catalog.")
         repository.start_run(
             run_id,
@@ -244,64 +269,87 @@ def search_jobs(
             job_ids,
             rejection_policy,
         )
-        session = (
-            None
-            if mode == "cached"
-            else {
-                "users": gmail.service().users(),
-                "queries": {},
-                "threads": {},
-                "cache_since": None,
-            }
-        )
-        with workbook.catalog_scope(entries):
-            for jid in job_ids:
-                try:
-                    key = scan_key(by_id[jid])
-                    config.STATE.mkdir(parents=True, exist_ok=True)
-                    lock_name = hashlib.sha256(
-                        json.dumps([key.source_id, key.account, key.job_id]).encode()
-                    ).hexdigest()[:32]
-                    with FileLock(str(config.STATE / ("scan-" + lock_name + ".lock")), timeout=30):
-                        known = scans.candidate_ids(key, require_header=True)
-                        found: dict[str, Any]
-                        effective = lower_bound
-                        if mode != "cached" and not since:
-                            effective = automatic_boundary(key, mode, scan)
-                        effective_since = (
-                            datetime.fromtimestamp(effective / 1000, timezone.utc).isoformat()
-                            if effective is not None
-                            else datetime.combine(
-                                date.fromisoformat(config.START_DATE), time.min, timezone.utc
-                            ).isoformat()
-                            if config.START_DATE and mode != "cached"
-                            else None
+        return execute_search(run_id, entries, job_ids, mode, since, scan, measurements)
+
+
+def execute_search(
+    run_id: str,
+    entries: list[ActiveCatalogRow],
+    job_ids: list[str],
+    mode: str,
+    since: str,
+    scan: str,
+    measurements: dict[str, int | float],
+    *,
+    durable: bool = False,
+    account: str | None = None,
+) -> DiscoveryResult:
+    lower_bound = since_millis(since)
+    by_id = {job["id"]: job for job in entries}
+    results: list[RunJobResult] = []
+    session = (
+        None
+        if mode == "cached" or not job_ids
+        else {
+            "users": gmail.service().users(),
+            "queries": {},
+            "threads": {},
+            "cache_since": None,
+        }
+    )
+    with workbook.catalog_scope(entries):
+        for jid in job_ids:
+            if account is not None and mail_cache.account_key() != account:
+                raise ValueError("Gmail authorization changed during discovery.")
+            try:
+                key = scan_key(by_id[jid])
+                config.STATE.mkdir(parents=True, exist_ok=True)
+                lock_name = hashlib.sha256(
+                    json.dumps([key.source_id, key.account, key.job_id]).encode()
+                ).hexdigest()[:32]
+                with FileLock(str(config.STATE / ("scan-" + lock_name + ".lock")), timeout=30):
+                    known = scans.candidate_ids(key, require_header=True)
+                    found: dict[str, Any]
+                    effective = lower_bound
+                    if mode != "cached" and not since:
+                        effective = automatic_boundary(key, mode, scan)
+                    effective_since = (
+                        datetime.fromtimestamp(effective / 1000, timezone.utc).isoformat()
+                        if effective is not None
+                        else datetime.combine(
+                            date.fromisoformat(config.START_DATE), time.min, timezone.utc
+                        ).isoformat()
+                        if config.START_DATE and mode != "cached"
+                        else None
+                    )
+                    started_at = store.now()
+                    if mode == "cached":
+                        # Previously scoped candidates only; never create a Gmail client.
+                        found = {"total": len(known)}
+                        allowed = known
+                    else:
+                        assert session is not None
+                        start = datetime.fromisoformat(started_at)
+                        cache_since = session["cache_since"]
+                        # A shared response older than the next run's overlap
+                        # could hide mail arriving between the two job scans.
+                        if cache_since is None or start - cache_since >= OVERLAP:
+                            session["queries"].clear()
+                            session["threads"].clear()
+                            session["cache_since"] = start
+                        found = agent_flow.search(
+                            jid, limit=100, _session=session, since_ms=effective, scope=key
                         )
-                        started_at = store.now()
-                        if mode == "cached":
-                            # Previously scoped candidates only; never create a Gmail client.
-                            found = {"total": len(known)}
-                            allowed = known
-                        else:
-                            assert session is not None
-                            start = datetime.fromisoformat(started_at)
-                            cache_since = session["cache_since"]
-                            # A shared response older than the next run's overlap
-                            # could hide mail arriving between the two job scans.
-                            if cache_since is None or start - cache_since >= OVERLAP:
-                                session["queries"].clear()
-                                session["threads"].clear()
-                                session["cache_since"] = start
-                            found = agent_flow.search(
-                                jid, limit=100, _session=session, since_ms=effective, scope=key
-                            )
-                            current = set(found["discovered_ids"])
-                            allowed = current | known
+                        current = set(found["discovered_ids"])
+                        allowed = current | known
+                    if account is not None and mail_cache.account_key() != account:
+                        raise ValueError("Gmail authorization changed during discovery.")
+                    with atomic_write():
                         ids, pending = repository.save_candidates(
                             run_id,
                             jid,
                             mode,
-                            mail_cache.account_key(),
+                            key.account,
                             analysis.VERSION,
                             lower_bound if since else None,
                             allowed,
@@ -314,8 +362,7 @@ def search_jobs(
                                 lower_bound=effective_since,
                                 candidate_ids=current,
                             )
-                    results.append(
-                        {
+                        summary: RunJobResult = {
                             "job_id": jid,
                             "scan_window": {
                                 "kind": "cached"
@@ -338,26 +385,37 @@ def search_jobs(
                             "pending_proposal_ids": pending,
                             "state": "discovered",
                         }
-                    )
-                except Exception as exc:
-                    from jobmailgate.domain.errors import ApplicationError
+                        if durable:
+                            repository.save_job_result(run_id, jid, summary)
+                results.append(summary)
+            except Exception as exc:
+                if account is not None and mail_cache.account_key() != account:
+                    raise
+                from jobmailgate.domain.errors import ApplicationError
 
-                    if isinstance(exc, (ApplicationError, ValueError)):
-                        message = str(exc)
-                    else:
-                        logging.getLogger(__name__).exception(
-                            "Discovery failed; trace_id=%s job_id=%s", store.TRACE_ID.get(), jid
-                        )
-                        message = "Internal error. Inspect the trace log."
+                if isinstance(exc, (ApplicationError, ValueError)):
+                    message = str(exc)
+                else:
+                    logging.getLogger(__name__).exception(
+                        "Discovery failed; trace_id=%s job_id=%s", store.TRACE_ID.get(), jid
+                    )
+                    message = "Internal error. Inspect the trace log."
+                failure: RunJobResult = {"job_id": jid, "state": "error", "error": message}
+                with atomic_write():
                     repository.save_error(run_id, jid, message)
-                    results.append({"job_id": jid, "state": "error", "error": message})
-        unique = repository.unique_count(run_id)
-        measurements["unique_messages"] = unique
+                    if durable:
+                        repository.save_job_result(run_id, jid, failure)
+                results.append(failure)
+    unique = repository.unique_count(run_id)
+    measurements["unique_messages"] = unique
+    state, jobs = repository.status(run_id)
+    if durable:
+        results = [json.loads(job["discovery_result"]) for job in jobs if job["discovery_result"]]
     result: DiscoveryResult = {
         "run_id": run_id,
         "mode": mode,
-        "ambiguous_rejection_policy": rejection_policy,
-        "rejection_policy_version": 1,
+        "ambiguous_rejection_policy": state["rejection_policy"],
+        "rejection_policy_version": state["rejection_policy_version"],
         "results": results,
         "metrics": measurements,
     }

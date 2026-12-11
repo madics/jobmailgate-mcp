@@ -116,6 +116,15 @@ class WorkspaceStatus(ToolResult):
     writes: dict[str, Any]
     unfinished_runs: list[dict[str, str]]
     pending_proposal_ids: list[str]
+    active_search_runs: list[dict[str, str]]
+
+
+class SearchStarted(ToolResult):
+    run_id: str
+    state: Literal["queued", "running", "completed", "interrupted"]
+    catalog_count: int
+    selected_count: int
+    excluded_count: int
 
 
 class Diagnostics(ToolResult):

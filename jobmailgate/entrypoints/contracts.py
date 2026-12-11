@@ -69,6 +69,8 @@ def validated_result(
             annotation=(
                 Annotated[list[str], Field(max_length=500)]
                 if name == "message_ids" and function.__name__ == "finish"
+                else parameter.annotation
+                if name == "job_ids" and parameter.default is None
                 else INPUTS.get(name, parameter.annotation)
                 if name != "limit" or parameter.default is not None
                 else Annotated[int, Field(ge=1, le=100)] | None

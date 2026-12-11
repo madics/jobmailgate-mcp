@@ -6,6 +6,7 @@ from typing import Any
 
 from jobmailgate import runs
 from jobmailgate.adapters import batch_review_repository
+from jobmailgate.application.discovery import require_discovery_completed
 
 
 def review_batch(run_id: str, cursor: str = "", limit: int = 50) -> dict[str, Any]:
@@ -25,6 +26,7 @@ def review_batch(run_id: str, cursor: str = "", limit: int = 50) -> dict[str, An
             raise ValueError("Invalid cursor for this review run.") from None
         after = (job_id, message_id)
     with runs.scope(run_id):
+        require_discovery_completed(run_id)
         rows = batch_review_repository.page(run_id, after, limit + 1)
     next_cursor = None
     if len(rows) > limit:

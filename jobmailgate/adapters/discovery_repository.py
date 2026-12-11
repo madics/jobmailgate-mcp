@@ -6,7 +6,7 @@ from typing import Any, cast
 from jobmailgate import store
 from jobmailgate.adapters import sql
 from jobmailgate.adapters.scan_repository import ScanKey
-from jobmailgate.domain.records import ActiveCatalogRow, RunScope, SearchPlan
+from jobmailgate.domain.records import ActiveCatalogRow, RunJobResult, RunScope, SearchPlan
 
 
 class DiscoveryRepository:
@@ -85,6 +85,27 @@ class DiscoveryRepository:
             return int(
                 con.execute(sql.DISCOVERY_SEARCH_JOBS_SELECT, (account, job_id)).fetchone()[0]
             )
+
+    def work(self, run_id: str) -> dict[str, Any] | None:
+        with store.connection() as con:
+            row = con.execute(sql.DISCOVERY_WORK_SELECT, (run_id,)).fetchone()
+            return dict(row) if row else None
+
+    def set_work_state(self, run_id: str, state: str, *, retry_failed: bool = False) -> None:
+        with store.connection(write=True) as con:
+            if retry_failed:
+                con.execute(sql.DISCOVERY_WORK_RESET_FAILED, (run_id,))
+            con.execute(sql.DISCOVERY_WORK_STATE, (state, run_id))
+
+    def save_job_result(self, run_id: str, job_id: str, result: RunJobResult) -> None:
+        with store.connection(write=True) as con:
+            con.execute(sql.DISCOVERY_WORK_JOB_RESULT, (json.dumps(result), run_id, job_id))
+
+    def active_work(self, source_id: str, account: str) -> list[dict[str, Any]]:
+        with store.connection() as con:
+            return [
+                dict(row) for row in con.execute(sql.DISCOVERY_WORK_ACTIVE, (source_id, account))
+            ]
 
     def save_candidates(
         self,

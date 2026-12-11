@@ -110,6 +110,36 @@ class Migrations(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "newer"):
             store.initialize()
 
+    def test_discovery_work_migration_rolls_back_schema_and_preserves_runs(self):
+        with patch.object(store, "SCHEMA_VERSION", 7):
+            store.initialize()
+        path = self.state / "state.sqlite3"
+        with opened(path) as con:
+            con.execute(
+                "INSERT INTO operation_runs(id,catalog,mode,created_at) VALUES('saved','[]','updates','date')"
+            )
+            con.commit()
+        migrate = store.MIGRATIONS[8]
+
+        def fail(con):
+            migrate(con)
+            raise RuntimeError("migration interrupted")
+
+        with (
+            patch.dict(store.MIGRATIONS, {8: fail}),
+            self.assertRaisesRegex(RuntimeError, "migration interrupted"),
+        ):
+            store.initialize()
+        with opened(path) as con:
+            self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], 7)
+            self.assertIsNone(
+                con.execute("SELECT name FROM sqlite_master WHERE name='discovery_work'").fetchone()
+            )
+        backup = store.initialize()
+        with opened(path) as con, opened(backup) as before:
+            self.assertEqual(con.execute("SELECT id FROM operation_runs").fetchone()[0], "saved")
+            self.assertEqual(before.execute("PRAGMA user_version").fetchone()[0], 7)
+
     def test_concurrent_initialization(self):
         with ThreadPoolExecutor(max_workers=2) as pool:
             list(pool.map(lambda _: store.initialize(self.state), range(2)))

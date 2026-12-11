@@ -260,6 +260,7 @@ def create_server(api_version: str = "v2") -> Any:
         PreparedBatch,
         Review,
         ReviewBatch,
+        SearchStarted,
         WorkspaceStatus,
     )
     from jobmailgate.entrypoints.contracts import annotations, typed_tool, validated_result
@@ -422,9 +423,38 @@ def create_server(api_version: str = "v2") -> Any:
         with workbook.catalog_scope(entries):
             return dict(runs.search_jobs([entry["id"] for entry in entries], mode, since, scan))
 
+    @typed_tool(server, "start_search", SearchStarted)
+    def start_search(
+        job_ids: Annotated[list[Identifier], Field(min_length=1, max_length=500)] | None = None,
+        include_statuses: Annotated[list[str], Field(max_length=500)] | None = None,
+        exclude_statuses: Annotated[list[str], Field(max_length=500)] | None = None,
+        mode: str = "updates",
+        since: str = "",
+        scan: str = "auto",
+    ) -> dict[str, Any]:
+        """Start discovery in the background and return a run ID. Exact status filters
+        apply before searching; exclusion wins and an empty string matches blank status.
+        Poll get_run_status and review only once discovery is completed."""
+        from jobmailgate.application.discovery import stage_search
+        from jobmailgate.application.search_worker import schedule
+
+        result = stage_search(job_ids, include_statuses, exclude_statuses, mode, since, scan)
+        if result["selected_count"]:
+            result["state"] = schedule(result["run_id"])
+        return result
+
+    @typed_tool(server, "resume_search", RunSummary)
+    def resume_search(run_id: Identifier, retry_failed: bool = False) -> dict[str, Any]:
+        """Resume an interrupted search with its saved selection and time window.
+        Set retry_failed to retry failed jobs as well as unfinished ones."""
+        from jobmailgate.application.search_worker import schedule
+
+        schedule(run_id, retry_failed=retry_failed)
+        return dict(runs.status(run_id))
+
     @typed_tool(server, "get_run_status", RunSummary)
     def get_run_status(run_id: str) -> dict[str, Any]:
-        """Read a saved run without starting a Gmail search."""
+        """Read a saved run and its discovery progress without starting a Gmail search."""
         return dict(runs.status(run_id))
 
     @typed_tool(server, "prepare_analysis_batch", PreparedBatch)

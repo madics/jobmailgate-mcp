@@ -171,6 +171,15 @@ class ToolMetadata(Model):
     trace_id: str | None = None
 
 
+class SearchProgress(Model):
+    state: Literal["queued", "running", "completed", "interrupted"]
+    total: int
+    succeeded: int
+    failed: int
+    remaining: int
+    failed_job_ids: list[Identifier]
+
+
 class RunSummary(ToolMetadata):
     run_id: Identifier
     mode: Literal["updates", "reconcile", "cached"]
@@ -178,6 +187,7 @@ class RunSummary(ToolMetadata):
     metrics: dict[str, int | float] = Field(default_factory=dict)
     ambiguous_rejection_policy: Literal["needs_attention", "fifo"] | None = None
     rejection_policy_version: int | None = None
+    search_progress: SearchProgress | None = None
 
 
 class WriteResult(Model):
