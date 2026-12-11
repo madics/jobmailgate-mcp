@@ -108,6 +108,7 @@ def _search_in_catalog(
             session["threads"],
             cache_metadata=True,
             since_ms=since_ms,
+            audiences=session.get("query_audiences"),
         )
         found["candidates"] = [
             item for item in found["candidates"] if item["metadata"]["id"] not in rejected

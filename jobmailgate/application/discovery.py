@@ -23,6 +23,7 @@ from jobmailgate import (
 )
 from jobmailgate.adapters.database import atomic_write
 from jobmailgate.adapters.discovery_repository import DiscoveryRepository
+from jobmailgate.adapters.header_search import query_audiences
 from jobmailgate.adapters.scan_repository import ScanKey, ScanRepository
 from jobmailgate.domain.records import (
     ActiveCatalogRow,
@@ -295,6 +296,9 @@ def execute_search(
             "queries": {},
             "threads": {},
             "cache_since": None,
+            "query_audiences": query_audiences([by_id[jid] for jid in job_ids])
+            if durable
+            else None,
         }
     )
     with workbook.catalog_scope(entries):
