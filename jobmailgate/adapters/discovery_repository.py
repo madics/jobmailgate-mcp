@@ -107,6 +107,11 @@ class DiscoveryRepository:
                 dict(row) for row in con.execute(sql.DISCOVERY_WORK_ACTIVE, (source_id, account))
             ]
 
+    def latest_work(self, source_id: str, account: str) -> dict[str, Any] | None:
+        with store.connection() as con:
+            row = con.execute(sql.DISCOVERY_WORK_LATEST, (source_id, account)).fetchone()
+            return dict(row) if row else None
+
     def save_candidates(
         self,
         run_id: str,

@@ -143,10 +143,12 @@ Validated writes apply without a second confirmation dialog. The optional local 
 <summary>The tool sequence behind that request</summary>
 
 ```text
-list_jobs -> search_jobs -> get_review_batch
+list_jobs -> start_search -> get_run_status -> get_review_batch
 ```
 
-Pass the returned `run_id` to `get_review_batch` and follow its `next_cursor` while another page exists. If the search succeeds and there are no candidates to process, stop. Otherwise, use `read_candidate_messages` for relevant bodies, then submit the decisions with `prepare_analysis_batch`. Preparation saves work locally. Call `apply_changes` only for proposal IDs returned by successful preparation. A verified no-change decision finishes during preparation. Successful linked writes verify the saved facts before completing analysis. Report any errors or unfinished work.
+Pass the job ID from `list_jobs` to `start_search`. For a group, pass exact `include_statuses` or `exclude_statuses` when the request limits which jobs to check. The server applies these filters before it contacts Gmail. Keep the returned `run_id` and use `get_run_status` to see when discovery completes.
+
+Page `get_review_batch` with its `next_cursor`. If discovery succeeds and there are no candidates to process, stop. Otherwise, use `read_candidate_messages` for relevant bodies and submit decisions with `prepare_analysis_batch`. Preparation saves work locally. Call `apply_changes` for proposal IDs returned by successful preparation. Report confirmed writes from the individual apply results and identify any unfinished work.
 
 For recovery without Gmail calls, use `search_jobs(mode="cached")` and `read_candidate_messages(cache_only=true)`. Missing cached bodies fail explicitly.
 

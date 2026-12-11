@@ -28,6 +28,11 @@ An old pending proposal is never automatically applied or rewritten. V1/v2 trans
 
 V2 renames `propose_excel_changes` to `propose_changes`; pass a `proposal` object instead of `proposal_json`. Completion uses a `facts` object instead of `facts_json`. Query saved runs through `get_run_status(run_id)` rather than `search_all_jobs(run_id=...)`. Structured errors replace fatal string errors. All current tool details are in [tools](tools.md).
 
+For the background discovery interface, restart the MCP connection and confirm
+that `start_search` and `resume_search` are exposed. Existing synchronous runs
+can still be inspected with `get_run_status`. New background runs retain the
+catalog selection and time window across restarts.
+
 V1 remains available as a compatibility interface. Restart the MCP process after changing its API-version argument.
 
 ## Uncertain writes

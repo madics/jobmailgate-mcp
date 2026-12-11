@@ -19,6 +19,11 @@ Stage changes, apply them through the tools, then complete analysis against save
 Use the run's ambiguous_rejection_policy. If unavailable, leave ambiguity for review.
 """
 
+BACKGROUND_WORKFLOW = """Use start_search for long searches. Apply requested status filters
+before Gmail discovery. For routine updates use automatic checkpoints. Use since
+only for an explicit cutoff. Check get_run_status before reviewing a background run.
+"""
+
 mcp = TracedFastMCP("JobMailGate MCP", instructions=WORKFLOW)
 
 
@@ -232,7 +237,7 @@ def create_server(api_version: str = "v2") -> Any:
 
     server = TracedFastMCP(
         "JobMailGate MCP",
-        instructions=WORKFLOW,
+        instructions=BACKGROUND_WORKFLOW + WORKFLOW,
     )
     server.api_version = "v2"
     names = [
@@ -450,12 +455,13 @@ def create_server(api_version: str = "v2") -> Any:
         from jobmailgate.application.search_worker import schedule
 
         schedule(run_id, retry_failed=retry_failed)
-        return dict(runs.status(run_id))
+        return dict(runs.status(run_id, include_results=False))
 
     @typed_tool(server, "get_run_status", RunSummary)
-    def get_run_status(run_id: str) -> dict[str, Any]:
-        """Read a saved run and its discovery progress without starting a Gmail search."""
-        return dict(runs.status(run_id))
+    def get_run_status(run_id: str, include_results: bool | None = None) -> dict[str, Any]:
+        """Read local run progress. Set include_results=true for per-job results of a
+        background run. Synchronous runs include those results by default."""
+        return dict(runs.status(run_id, include_results=include_results))
 
     @typed_tool(server, "prepare_analysis_batch", PreparedBatch)
     def prepare_analysis_batch(

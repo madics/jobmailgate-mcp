@@ -111,6 +111,10 @@ DISCOVERY_WORK_ACTIVE = (
     "WHERE r.source_id=? AND r.account=? AND w.state IN ('queued','running','interrupted') "
     "ORDER BY r.rowid DESC LIMIT 100"
 )
+DISCOVERY_WORK_LATEST = (
+    "SELECT w.run_id,w.state FROM discovery_work w JOIN operation_runs r ON r.id=w.run_id "
+    "WHERE r.source_id=? AND r.account=? ORDER BY r.rowid DESC LIMIT 1"
+)
 
 DISCOVERY_SEARCH_JOBS_SELECT = "SELECT count(*) FROM header_candidates h JOIN mail_cache c ON c.message_id=h.message_id AND c.account=? WHERE h.job_id=? AND h.active=1 AND (c.metadata IS NOT NULL OR c.body IS NOT NULL)"
 

@@ -16,3 +16,21 @@ completion receipts are retained in both cases.
 These measurements use fake Gmail responses and real local persistence. Time
 varies with the machine. Decoded bytes describe provider response JSON. Tool
 payload token estimates and provider billing are separate measures.
+
+## Scoped background discovery
+
+The synthetic grouping test uses two roles at the same company, shared and
+role-specific results, a known thread, and paginated responses. Both paths
+return the same candidates for each role. Request counts exclude the single
+known-thread request made by both paths.
+
+| Query strategy | Gmail list requests | Metadata fetches | Headers considered | Elapsed ms |
+| --- | ---: | ---: | ---: | ---: |
+| Individual clauses | 8 | 5 | 7 | 2.36 |
+| Grouped clauses | 4 | 5 | 7 | 2.26 |
+
+In a separate 411-job synthetic catalog, each company had its own grouped
+query and returned an empty page. Searching all 411 jobs took 411 list
+requests and 64.41 ms. Excluding the closed jobs before search selected
+126 jobs and took 126 list requests and 19.85 ms. These timings measure local
+execution against fake responses.

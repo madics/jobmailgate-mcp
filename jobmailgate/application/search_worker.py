@@ -51,7 +51,7 @@ def _execute(run_id: str) -> None:
             remaining = [job["job_id"] for job in jobs if job["discovery_result"] is None]
             repository.set_work_state(run_id, "running")
             with metrics.collect() as measurements:
-                discovery.execute_search(
+                result = discovery.execute_search(
                     run_id,
                     scope["catalog"],
                     remaining,
@@ -62,10 +62,12 @@ def _execute(run_id: str) -> None:
                     durable=True,
                     account=scope["account"],
                 )
-            repository.set_work_state(run_id, "completed")
+            discovery.save_search_summary(result, background=True)
     except Exception:
         _LOG.exception("Background discovery interrupted for run %s", run_id)
-        repository.set_work_state(run_id, "interrupted")
+        work = repository.work(run_id)
+        if work and work["state"] != "completed":
+            repository.set_work_state(run_id, "interrupted")
 
 
 def _drain() -> None:
@@ -133,3 +135,10 @@ def active_runs(source_id: str, account: str) -> list[dict[str, Any]]:
         {"run_id": row["run_id"], "state": observed_state(row["run_id"], row["state"])}
         for row in repository.active_work(source_id, account)
     ]
+
+
+def latest_run(source_id: str, account: str) -> dict[str, Any] | None:
+    row = repository.latest_work(source_id, account)
+    if row is None:
+        return None
+    return {"run_id": row["run_id"], "state": observed_state(row["run_id"], row["state"])}

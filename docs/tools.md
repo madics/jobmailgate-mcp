@@ -6,7 +6,7 @@
 protocol version is negotiated independently. Use `--api-version v1` for the
 compatibility interface.
 
-V2 has 19 tools. V1 has 14, using `propose_excel_changes` instead of `propose_changes`, JSON strings instead of structured proposal/facts inputs, and `search_all_jobs(run_id=...)` instead of the separate status tool.
+V2 has 21 tools. V1 has 14, using `propose_excel_changes` instead of `propose_changes`, JSON strings instead of structured proposal/facts inputs, and `search_all_jobs(run_id=...)` instead of the separate status tool.
 
 | Tool | Arguments and result |
 | --- | --- |
@@ -14,8 +14,10 @@ V2 has 19 tools. V1 has 14, using `propose_excel_changes` instead of `propose_ch
 | `search_jobs` | `job_ids`: 1–500 unique catalog IDs; `mode`: `updates`, `reconcile`, or `cached`. Returns `run_id`, candidate counts, pending proposals, per-job states/errors and metrics. No bodies. |
 | `search_job` | `job_id`, pagination, `only_unread`, optional `run_id`. Without a run, discovers headers; with a run, pages its saved analysis candidates. |
 | `search_all_jobs` | V2: `mode`, scans the catalog subject to the same 500-job limit. V1 additionally accepts `run_id` to inspect saved state. |
-| `get_run_status` | V2 only: `run_id`; reads saved run state without searching Gmail. |
-| `get_workspace_status` | V2: local source, checkpoint coverage, analysis, confirmed writes and IDs for resuming. |
+| `start_search` | V2: optional `job_ids`, `include_statuses`, `exclude_statuses`, `mode`, `since` and `scan`. Saves the selection, starts background discovery and returns `run_id` and scope counts. |
+| `resume_search` | V2: `run_id`, optional `retry_failed`. Continues interrupted discovery with its saved selection and search parameters. |
+| `get_run_status` | V2: `run_id`, optional `include_results`. Shows background discovery progress. Set `include_results=true` for per-job results. Synchronous runs include per-job results by default. |
+| `get_workspace_status` | V2: local source, checkpoint coverage, analysis, confirmed writes and active or interrupted discovery run IDs. |
 | `get_diagnostics` | V2: `trace_id` for timing, tool JSON bytes and token estimates from the local audit. |
 | `get_review_batch` | V2: `run_id`, optional `cursor` and `limit` (default 50, maximum 100). Saved headers and concise application context. |
 | `prepare_analysis_batch` | V2: `run_id` and up to 20 `items`, one per job and at most 1 MiB. Returns individual preparation outcomes and proposal IDs. |
@@ -33,6 +35,25 @@ V2 has 19 tools. V1 has 14, using `propose_excel_changes` instead of `propose_ch
 Most job operations accept `run_id` to share a catalog/history snapshot. `only_unread` means body delivery, not unfinished analysis. `cached` discovery and `cache_only=true` reads never create a Gmail client. Missing cached originals return an error.
 
 ## Discovery and response options
+
+Use `start_search` for searches that may outlast a tool call. Pass `job_ids`
+for named listings. When the user specifies a status filter, pass the exact
+catalog labels in `include_statuses` or `exclude_statuses`. The empty string
+matches blank status. Exclusion wins, and an empty selection finishes without a
+Gmail call. An unfiltered request selects all current catalog jobs, up to 500.
+
+Keep the returned `run_id` and read `search_progress` from `get_run_status`.
+After a lost response, check `get_workspace_status.active_search_runs` and
+`latest_search_run`.
+If the search was interrupted, call `resume_search` with the same ID. Set
+`retry_failed=true` to retry failed jobs. A completed search can have individual
+failures. Resolve retries before paging the review batch, or restart review
+from its first page after a retry.
+
+For routine updates, omit `since` and let `scan="auto"` use each job's own
+checkpoint. An analysis completion time or a workspace-wide last search time
+cannot establish coverage for all selected jobs. Use `since` when the user
+specifies a cutoff. That explicit window does not advance automatic checkpoints.
 
 V2 search tools accept `scan="auto"` (default), `scan="full"` and an optional
 `since` timestamp with UTC offset. Auto starts with a full scoped baseline and
@@ -57,8 +78,9 @@ timing and payload estimates for a compact call.
 
 ## Batch review workflow
 
-1. Run `search_jobs` with the selected jobs, then page `get_review_batch`
-   using its `next_cursor`. Use `read_candidate_messages` for relevant bodies and
+1. Run `start_search` with the selected jobs or status filters and check
+   `get_run_status` for completion. Then page `get_review_batch` using its
+   `next_cursor`. Use `read_candidate_messages` for relevant bodies and
    `read_application_history` when you need complete saved application rows.
 2. Send `prepare_analysis_batch` with a stable `request_id` per decision, the
    selected `message_ids`, `assignments`, `facts` and optional `changes`.

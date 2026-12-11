@@ -119,7 +119,9 @@ class BackgroundSearch(unittest.TestCase):
                     break
                 await asyncio.sleep(0.1)
             self.assertTrue((root / "blocked").exists())
-            progress = (await call(session, "get_run_status", run_id=run_id))["search_progress"]
+            status = await call(session, "get_run_status", run_id=run_id)
+            self.assertEqual(status["results"], [])
+            progress = status["search_progress"]
             self.assertEqual(
                 (progress["state"], progress["succeeded"], progress["remaining"]), ("running", 1, 1)
             )
@@ -147,6 +149,13 @@ class BackgroundSearch(unittest.TestCase):
             await call(session, "resume_search", run_id=run_id, retry_failed=True)
             recovered = await wait_completed(session, run_id)
             self.assertEqual((recovered["succeeded"], recovered["failed"]), (2, 0))
+            details = await call(session, "get_run_status", run_id=run_id, include_results=True)
+            self.assertEqual(len(details["results"]), 2)
+            self.assertIn("total_ms", details["metrics"])
+            workspace = await call(session, "get_workspace_status")
+            self.assertEqual(
+                workspace["latest_search_run"], {"run_id": run_id, "state": "completed"}
+            )
             page = await call(session, "get_review_batch", run_id=run_id)
             self.assertEqual(page["candidates"], [])
         queries = (root / "queries").read_text()

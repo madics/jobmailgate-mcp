@@ -117,6 +117,7 @@ class WorkspaceStatus(ToolResult):
     unfinished_runs: list[dict[str, str]]
     pending_proposal_ids: list[str]
     active_search_runs: list[dict[str, str]]
+    latest_search_run: dict[str, str] | None
 
 
 class SearchStarted(ToolResult):

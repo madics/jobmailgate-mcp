@@ -132,7 +132,7 @@ def history(run_id: str, job_id: str) -> list[HistoryRow]:
         return result
 
 
-def status(run_id: str) -> DiscoveryResult:
+def status(run_id: str, *, include_results: bool | None = True) -> DiscoveryResult:
     with scope(run_id):
         work = repository.work(run_id)
         row, jobs = repository.status(run_id)
@@ -155,11 +155,15 @@ def status(run_id: str) -> DiscoveryResult:
                 "remaining": remaining,
                 "failed_job_ids": failed,
             }
-            by_id = dict(
-                (job["job_id"], json.loads(job["discovery_result"]))
-                for job in jobs
-                if job["discovery_result"]
-            )
+            if include_results:
+                by_id = {
+                    job["job_id"]: json.loads(job["discovery_result"])
+                    for job in jobs
+                    if job["discovery_result"]
+                }
+        if include_results is False or (include_results is None and work is not None):
+            saved["results"] = []
+            return cast(DiscoveryResult, saved)
         saved["ambiguous_rejection_policy"] = row["rejection_policy"]
         saved["rejection_policy_version"] = row["rejection_policy_version"]
         saved["results"] = [
@@ -270,7 +274,9 @@ def search_jobs(
             job_ids,
             rejection_policy,
         )
-        return execute_search(run_id, entries, job_ids, mode, since, scan, measurements)
+        result = execute_search(run_id, entries, job_ids, mode, since, scan, measurements)
+    save_search_summary(result)
+    return result
 
 
 def execute_search(
@@ -423,9 +429,15 @@ def execute_search(
         "results": results,
         "metrics": measurements,
     }
-    repository.save_summary(run_id, dict(result))
-    store.audit("run_discovery_completed", **result)
     return result
+
+
+def save_search_summary(result: DiscoveryResult, *, background: bool = False) -> None:
+    with atomic_write():
+        repository.save_summary(result["run_id"], dict(result))
+        if background:
+            repository.set_work_state(result["run_id"], "completed")
+    store.audit("run_discovery_completed", **result)
 
 
 def list_headers(

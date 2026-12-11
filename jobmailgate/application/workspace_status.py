@@ -5,7 +5,7 @@ from typing import Any
 from jobmailgate import config, mail_cache
 from jobmailgate.adapters import status_repository
 from jobmailgate.application.discovery import source_identity
-from jobmailgate.application.search_worker import active_runs
+from jobmailgate.application.search_worker import active_runs, latest_run
 
 
 def status() -> dict[str, Any]:
@@ -22,4 +22,5 @@ def status() -> dict[str, Any]:
         },
         **status_repository.read(source, account),
         "active_search_runs": active_runs(source, account),
+        "latest_search_run": latest_run(source, account),
     }
