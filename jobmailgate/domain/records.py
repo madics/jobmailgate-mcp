@@ -1,5 +1,6 @@
 """Existing table conventions and typed application records."""
 
+from dataclasses import dataclass
 from typing import Literal, NotRequired, TypedDict
 
 from .errors import ErrorInfo
@@ -42,6 +43,13 @@ class IrrelevantInput(TypedDict):
 class AnalysisFactsInput(TypedDict, total=False):
     cases: list[CaseInput]
     irrelevant: list[IrrelevantInput]
+
+
+@dataclass(frozen=True)
+class SearchPlan:
+    since: str
+    scan: str
+    start_date: str
 
 
 class CatalogRow(TypedDict):

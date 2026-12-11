@@ -29,6 +29,7 @@ from jobmailgate.domain.records import (
     DiscoveryResult,
     HistoryRow,
     RunJobResult,
+    SearchPlan,
 )
 from jobmailgate.domain.windows import since_millis
 from jobmailgate.runtime import current as application
@@ -156,20 +157,77 @@ def status(run_id: str) -> DiscoveryResult:
         return cast(DiscoveryResult, saved)
 
 
-def search_jobs(
-    job_ids: list[str], mode: str = "updates", since: str = "", scan: str = "auto"
-) -> DiscoveryResult:
-    identifiers(job_ids, "job_ids")
+def validate_window(mode: str, since: str, scan: str) -> int | None:
     if (
         scan not in ("auto", "full")
         or (since and scan == "full")
         or (mode == "cached" and scan == "full")
     ):
         raise ValueError("Invalid scan window or cached/full combination.")
-    lower_bound = since_millis(since)
-    rejection_policy = application().settings.ambiguous_rejection_policy
     if mode not in ("updates", "reconcile", "cached"):
         raise ValueError("mode must be updates, reconcile or cached.")
+    return since_millis(since)
+
+
+def stage_search(
+    job_ids: list[str] | None = None,
+    include_statuses: list[str] | None = None,
+    exclude_statuses: list[str] | None = None,
+    mode: str = "updates",
+    since: str = "",
+    scan: str = "auto",
+) -> dict[str, Any]:
+    validate_window(mode, since, scan)
+    if job_ids is not None:
+        identifiers(job_ids, "job_ids")
+    for statuses in (include_statuses, exclude_statuses):
+        if statuses is not None and (
+            not isinstance(statuses, list)
+            or len(statuses) > 500
+            or any(not isinstance(value, str) or len(value) > 256 for value in statuses)
+        ):
+            raise ValueError("Status filters accept up to 500 exact status strings.")
+    entries, _ = workbook.refresh()
+    requested = set(job_ids) if job_ids is not None else {row["id"] for row in entries}
+    if not requested <= {row["id"] for row in entries}:
+        raise ValueError("All jobs must belong to the current catalog.")
+    included = set(include_statuses) if include_statuses is not None else None
+    excluded = set(exclude_statuses or ())
+    selected = [
+        row["id"]
+        for row in entries
+        if row["id"] in requested
+        and (included is None or row["status"] in included)
+        and row["status"] not in excluded
+    ]
+    if len(selected) > 500:
+        raise ValueError("Select at most 500 jobs per run with job IDs or status filters.")
+    run_id = uuid.uuid4().hex
+    repository.start_run(
+        run_id,
+        entries,
+        mode,
+        source_identity(),
+        mail_cache.account_key(),
+        selected,
+        application().settings.ambiguous_rejection_policy,
+        plan=SearchPlan(since, scan, config.START_DATE),
+    )
+    return {
+        "run_id": run_id,
+        "state": "queued" if selected else "completed",
+        "catalog_count": len(entries),
+        "selected_count": len(selected),
+        "excluded_count": len(entries) - len(selected),
+    }
+
+
+def search_jobs(
+    job_ids: list[str], mode: str = "updates", since: str = "", scan: str = "auto"
+) -> DiscoveryResult:
+    identifiers(job_ids, "job_ids")
+    lower_bound = validate_window(mode, since, scan)
+    rejection_policy = application().settings.ambiguous_rejection_policy
     run_id = uuid.uuid4().hex
     results: list[RunJobResult] = []
     with metrics.collect() as measurements:

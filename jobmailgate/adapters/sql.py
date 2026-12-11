@@ -103,6 +103,8 @@ DISCOVERY_SEARCH_JOBS_INSERT = "INSERT INTO operation_runs(id,catalog,mode,creat
 
 DISCOVERY_SEARCH_JOBS_INSERT_2 = "INSERT INTO run_jobs(run_id,job_id) VALUES(?,?)"
 
+DISCOVERY_WORK_INSERT = "INSERT INTO discovery_work(run_id,since,scan,state,catalog_count,selected_count,start_date) VALUES(?,?,?,?,?,?,?)"
+
 DISCOVERY_SEARCH_JOBS_SELECT = "SELECT count(*) FROM header_candidates h JOIN mail_cache c ON c.message_id=h.message_id AND c.account=? WHERE h.job_id=? AND h.active=1 AND (c.metadata IS NOT NULL OR c.body IS NOT NULL)"
 
 DISCOVERY_SEARCH_JOBS_SELECT_2 = "SELECT h.message_id FROM header_candidates h WHERE h.job_id=? AND h.active=1 AND NOT EXISTS(SELECT 1 FROM messages m WHERE m.job_id=h.job_id AND m.message_id=h.message_id AND m.state='rejected') AND (?<>'cached' OR EXISTS(SELECT 1 FROM mail_cache c WHERE c.message_id=h.message_id AND c.account=? AND (c.metadata IS NOT NULL OR c.body IS NOT NULL))) AND (?='reconcile' OR NOT EXISTS(SELECT 1 FROM analysis_results a JOIN analysis_receipts v ON v.job_id=a.job_id AND v.message_id=a.message_id AND v.account=a.account WHERE a.job_id=h.job_id AND a.message_id=h.message_id AND a.account=? AND v.version=? AND a.outcome IN ('no_change','proposal_created')))"

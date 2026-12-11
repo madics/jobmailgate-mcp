@@ -6,7 +6,7 @@ from typing import Any, cast
 from jobmailgate import store
 from jobmailgate.adapters import sql
 from jobmailgate.adapters.scan_repository import ScanKey
-from jobmailgate.domain.records import ActiveCatalogRow, RunScope
+from jobmailgate.domain.records import ActiveCatalogRow, RunScope, SearchPlan
 
 
 class DiscoveryRepository:
@@ -48,6 +48,8 @@ class DiscoveryRepository:
         account: str,
         job_ids: list[str],
         rejection_policy: str,
+        *,
+        plan: SearchPlan | None = None,
     ) -> None:
         with store.connection(write=True) as con:
             con.execute(
@@ -64,6 +66,19 @@ class DiscoveryRepository:
                 ),
             )
             con.executemany(sql.DISCOVERY_SEARCH_JOBS_INSERT_2, [(run_id, jid) for jid in job_ids])
+            if plan is not None:
+                con.execute(
+                    sql.DISCOVERY_WORK_INSERT,
+                    (
+                        run_id,
+                        plan.since,
+                        plan.scan,
+                        "queued" if job_ids else "completed",
+                        len(entries),
+                        len(job_ids),
+                        plan.start_date,
+                    ),
+                )
 
     def cached_count(self, account: str, job_id: str) -> int:
         with store.connection() as con:

@@ -1,12 +1,12 @@
 # Development checkpoint
 
 - Roadmap version: 2
-- Completed through: C19
-- Active step: none
-- Status: complete
+- Completed through: C20
+- Active step: C21
+- Status: in progress
 - Starting revision: 0db3c11
 - Branch: feat/mcp-workflow-improvements
-- Next action: None for the documentation roadmap.
-- Implemented: Corrected 0.4.0 installation and API v1 wording, documented workspace checks and led with single-job incremental batch review.
-- Validation: Clean remote clone and isolated CLI install passed. Offline doctor and MCP status matched a synthetic Excel catalog. Stdio schemas matched the documented V2 arguments and defaults. Each step passed the full gate with 195 tests and 86% coverage, including empty review, no-change completion and confirmed write.
+- Next action: Wire the durable selection to the V2 background worker and MCP state.
+- Implemented: Exact status filters, bounded selection and queued run storage.
+- Validation: Synthetic 411-row selection and exact/empty status tests passed. Full gate passed with 197 tests and 87% coverage.
 - Blockers: none.

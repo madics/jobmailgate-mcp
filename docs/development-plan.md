@@ -143,6 +143,22 @@ Acceptance: offline doctor and MCP workspace status agree with a synthetic catal
 Lead with a single job, automatic discovery and the batch workflow, including write authorization.
 Acceptance: V2 tool schemas and synthetic empty, no-change and confirmed-write cases.
 
+## C20 — feat(search): persist selection before discovery
+Apply explicit status and ID filters to one catalog snapshot and save the bounded selection.
+Acceptance: 126 of 411 selected, exact status semantics, empty scope without Gmail.
+
+## C21 — feat(mcp): run discovery in the background and resume by ID
+Expose start, progress and resume on API v2 with durable per-job outcomes.
+Acceptance: responsive stdio, interruption recovery, targeted retry and authorization.
+
+## C22 — perf(gmail): combine compatible targeted queries
+Share identical results and combine clauses with the same authorized scope and time window.
+Acceptance: equivalent candidate sets, pagination and API call measurements.
+
+## C23 — docs(workflow): guide agents through scoped discovery
+Document filtering, automatic checkpoints, MCP recovery and confirmed grouped writes.
+Acceptance: full offline gate and verified API examples.
+
 ## Rollout
 Stop old servers, back up state, upgrade, restart MCP and inspect actual tool schemas.
 Preserve private FIFO preference without committing private configuration. Do not
