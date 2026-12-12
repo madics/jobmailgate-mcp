@@ -1,6 +1,9 @@
 """Existing table conventions and typed application records."""
 
+from dataclasses import dataclass
 from typing import Literal, NotRequired, TypedDict
+
+from .errors import ErrorInfo
 
 
 def managed_name(name: str) -> bool:
@@ -40,6 +43,13 @@ class IrrelevantInput(TypedDict):
 class AnalysisFactsInput(TypedDict, total=False):
     cases: list[CaseInput]
     irrelevant: list[IrrelevantInput]
+
+
+@dataclass(frozen=True)
+class SearchPlan:
+    since: str
+    scan: str
+    start_date: str
 
 
 class CatalogRow(TypedDict):
@@ -89,6 +99,11 @@ class WriteOutcome(TypedDict):
     error_code: NotRequired[str]
     replayed: NotRequired[bool]
     recovered_after_error: NotRequired[bool]
+    analysis_id: NotRequired[str]
+    analysis_state: NotRequired[
+        Literal["pending", "completed", "applied_unfinished", "format_changed"]
+    ]
+    analysis_error: NotRequired[ErrorInfo]
 
 
 class AssignmentResult(TypedDict):
@@ -109,10 +124,20 @@ class WriteBatchResult(TypedDict):
     metrics: dict[str, int | float]
 
 
+class ScanWindow(TypedDict):
+    kind: str
+    since: str | None
+    started_at: str
+    completed_at: str
+
+
 class RunJobResult(TypedDict):
     job_id: str
     state: str
+    scan_window: NotRequired[ScanWindow]
     total_candidates: NotRequired[int]
+    new_candidates: NotRequired[int]
+    carried_unfinished: NotRequired[int]
     analysis_candidates: NotRequired[int]
     pending_proposal_ids: NotRequired[list[str]]
     error: NotRequired[str]
@@ -123,3 +148,5 @@ class DiscoveryResult(TypedDict):
     mode: str
     results: list[RunJobResult]
     metrics: NotRequired[dict[str, int | float]]
+    ambiguous_rejection_policy: NotRequired[str | None]
+    rejection_policy_version: NotRequired[int | None]

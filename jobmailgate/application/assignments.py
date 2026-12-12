@@ -5,10 +5,22 @@ from typing import Any
 
 from jobmailgate import config, gmail, header_search, mail_cache, matching, store, workbook
 from jobmailgate.adapters import assignment_repository
+from jobmailgate.adapters.scan_repository import ScanKey, ScanRepository
 from jobmailgate.domain.records import AssignmentResult
+from jobmailgate.runtime import SCOPED_CANDIDATES
 
 MAX_PAGE = 100
 MAX_READ = 50
+scans = ScanRepository()
+
+
+def authorization_scope(job_id: str) -> ScanKey:
+    return ScanKey(
+        config.workspace_id(config.BACKEND, config.WORKBOOK, config.SPREADSHEET_ID),
+        mail_cache.account_key(),
+        job_id,
+        "",
+    )
 
 
 def _page(offset: int, limit: int) -> None:
@@ -39,31 +51,49 @@ def list_headers(
     if not isinstance(only_unread, bool):
         raise ValueError("only_unread must be a boolean")
     workbook.job(job_id)
-    total, result = assignment_repository.headers(job_id, offset, limit, only_unread)
+    if SCOPED_CANDIDATES.get():
+        headers = scans.headers(authorization_scope(job_id), only_unread)
+        total, result = len(headers), headers[offset : offset + limit]
+    else:
+        total, result = assignment_repository.headers(job_id, offset, limit, only_unread)
     next_offset = offset + len(result) if offset + len(result) < total else None
     return {"job_id": job_id, "total": total, "candidates": result, "next_offset": next_offset}
 
 
 def search(
-    job_id: str, offset: int = 0, limit: int = 50, only_unread: bool = False, _session: Any = None
+    job_id: str,
+    offset: int = 0,
+    limit: int = 50,
+    only_unread: bool = False,
+    _session: Any = None,
+    since_ms: int | None = None,
+    scope: ScanKey | None = None,
 ) -> dict[str, Any]:
     _page(offset, limit)
     if not isinstance(only_unread, bool):
         raise ValueError("only_unread must be a boolean")
     entries, _ = workbook.refresh()
     with workbook.catalog_scope(entries):
-        return _search_in_catalog(job_id, offset, limit, only_unread, _session)
+        return _search_in_catalog(job_id, offset, limit, only_unread, _session, since_ms, scope)
 
 
 def _search_in_catalog(
-    job_id: str, offset: int = 0, limit: int = 50, only_unread: bool = False, _session: Any = None
+    job_id: str,
+    offset: int = 0,
+    limit: int = 50,
+    only_unread: bool = False,
+    _session: Any = None,
+    since_ms: int | None = None,
+    scope: ScanKey | None = None,
 ) -> dict[str, Any]:
     _page(offset, limit)
     if not isinstance(only_unread, bool):
         raise ValueError("only_unread must be a boolean")
     job = workbook.job(job_id)
     jobs, _ = workbook.refresh()
-    old, rejected, threads = assignment_repository.discovery_context(job_id)
+    old, rejected, threads = assignment_repository.discovery_context(
+        job_id, scope if SCOPED_CANDIDATES.get() else None
+    )
     started = store.now()
     try:
         # Discovery is read-only and requests format=metadata for messages and threads.
@@ -77,12 +107,19 @@ def _search_in_catalog(
             session["queries"],
             session["threads"],
             cache_metadata=True,
+            since_ms=since_ms,
+            audiences=session.get("query_audiences"),
         )
         found["candidates"] = [
             item for item in found["candidates"] if item["metadata"]["id"] not in rejected
         ]
         assignment_repository.save_discovery(
-            job_id, found["candidates"], config.START_DATE, started
+            job_id,
+            found["candidates"],
+            config.START_DATE,
+            started,
+            partial=since_ms is not None or scope is not None,
+            scope=scope,
         )
         new_count = sum(item["metadata"]["id"] not in old for item in found["candidates"])
         for item in found["candidates"]:
@@ -102,12 +139,15 @@ def _search_in_catalog(
             low_confidence=found["low_confidence_count"],
         )
         page = list_headers(job_id, offset, limit, only_unread)
-        return {
+        result = {
             **page,
             "new_candidates": new_count,
             "low_confidence_count": found["low_confidence_count"],
             "last_successful_scan": started,
         }
+        if scope is not None:
+            result["discovered_ids"] = [item["metadata"]["id"] for item in found["candidates"]]
+        return result
     except Exception as exc:
         store.audit("header_search_failed", job_id=job_id, error_type=type(exc).__name__)
         raise
@@ -119,6 +159,8 @@ def read_candidates(
     _ids(message_ids)
     job = workbook.job(job_id)
     allowed, rejected = assignment_repository.readable_candidates(job_id)
+    if SCOPED_CANDIDATES.get():
+        allowed = {h["metadata"]["id"] for h in scans.headers(authorization_scope(job_id))}
     if any(mid not in allowed or mid in rejected for mid in message_ids):
         raise ValueError(
             "All message IDs must be active candidates for this job and not rejected by the user."
@@ -142,6 +184,8 @@ def read_candidates(
         message["clean_body"] = matching.body_text(message, job)
         result.append(message)
     assignment_repository.record_reads(job_id, [message["id"] for message in result])
+    if SCOPED_CANDIDATES.get():
+        scans.record_reads(authorization_scope(job_id), message_ids)
     for message in result:
         store.audit("candidate_read", job_id=job_id, message=message)
     return {
@@ -158,6 +202,8 @@ def assign(
     label: str = "",
     source_job_id: str = "",
     reassign: bool = False,
+    *,
+    new_case_id: str | None = None,
 ) -> AssignmentResult:
     _ids(message_ids)
     workbook.job(job_id)
@@ -169,10 +215,13 @@ def assign(
         raise ValueError("A label is required for a new application.")
     if not isinstance(reassign, bool):
         raise ValueError("reassign must be a boolean")
+    scope = authorization_scope(source_job_id) if SCOPED_CANDIDATES.get() else None
     with assignment_repository.assignment_transaction() as transaction:
         if case_id and not transaction.case_exists(job_id, case_id):
             raise ValueError("Application case does not exist for this job.")
         for mid in message_ids:
+            if scope is not None and not transaction.scoped_read(scope, mid):
+                raise ValueError("Each message must be read under the current Gmail authorization.")
             source, read, rejected_source = transaction.source_facts(source_job_id, mid)
             if not source or not read:
                 raise ValueError(
@@ -195,10 +244,12 @@ def assign(
                     "Message is already assigned to another case; explicitly set reassign=true."
                 )
         if not case_id:
-            case_id = uuid.uuid4().hex
+            case_id = new_case_id or uuid.uuid4().hex
             transaction.create_case(job_id, case_id, label.strip())
         for mid in message_ids:
             transaction.save_assignment(job_id, source_job_id, mid, case_id)
+            if scope is not None:
+                transaction.save_scoped_assignment(scope, job_id, mid, case_id)
     store.audit(
         "agent_assignment",
         job_id=job_id,

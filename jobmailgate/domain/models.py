@@ -6,6 +6,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from .errors import ErrorInfo
+
 Identifier = Annotated[str, Field(min_length=1, max_length=256)]
 Text = Annotated[str, Field(max_length=2000)]
 
@@ -126,10 +128,20 @@ class AnalysisFacts(Model):
     irrelevant: list[Irrelevant] = Field(default_factory=list)
 
 
+class ScanWindow(Model):
+    kind: Literal["cached", "explicit", "incremental", "full"]
+    since: str | None
+    started_at: str
+    completed_at: str
+
+
 class RunJob(Model):
     job_id: Identifier
     state: RunState
+    scan_window: ScanWindow | None = None
     total_candidates: int | None = None
+    new_candidates: int | None = None
+    carried_unfinished: int | None = None
     analysis_candidates: int | None = None
     pending_proposal_ids: list[str] = Field(default_factory=list)
     error: str | None = None
@@ -154,12 +166,28 @@ class Trace(Model):
     token_usage: TokenUsage
 
 
-class RunSummary(Model):
+class ToolMetadata(Model):
+    trace: Trace | None = None
+    trace_id: str | None = None
+
+
+class SearchProgress(Model):
+    state: Literal["queued", "running", "completed", "interrupted"]
+    total: int
+    succeeded: int
+    failed: int
+    remaining: int
+    failed_job_ids: list[Identifier]
+
+
+class RunSummary(ToolMetadata):
     run_id: Identifier
     mode: Literal["updates", "reconcile", "cached"]
     results: list[RunJob]
     metrics: dict[str, int | float] = Field(default_factory=dict)
-    trace: Trace | None = None
+    ambiguous_rejection_policy: Literal["needs_attention", "fifo"] | None = None
+    rejection_policy_version: int | None = None
+    search_progress: SearchProgress | None = None
 
 
 class WriteResult(Model):
@@ -169,3 +197,8 @@ class WriteResult(Model):
     replayed: bool | None = None
     recovered_after_error: bool | None = None
     error_code: str | None = None
+    analysis_id: str | None = None
+    analysis_state: (
+        Literal["pending", "completed", "applied_unfinished", "format_changed"] | None
+    ) = None
+    analysis_error: ErrorInfo | None = None

@@ -78,6 +78,18 @@ This command creates a Google Drive copy, tests changes there and compares the s
 
 ## 6. Register the MCP server
 
+Before registration, check the same private configuration you will pass to the server:
+
+```powershell
+jobmailgate --config C:/private/jobmailgate.json doctor
+```
+
+This checks local configuration, document settings, the database and token files. A
+new workspace may report `database: not_initialized` until it first uses local state.
+After authorization, add `--online` after `doctor` to verify Gmail access and, for
+the Sheets backend, access to the configured spreadsheet. The online check uses
+stored authorization and performs read-only checks without opening an OAuth dialog.
+
 Your MCP client launches a child process and exchanges messages over stdio. This is not a publicly hosted endpoint. Configure `jobmailgate` as the executable and these separate arguments:
 
 ```text
@@ -88,9 +100,15 @@ serve
 v2
 ```
 
-Use the executable's full path if the client does not inherit your terminal PATH. A checkout can instead use `uv` with the argument list shown in the README. Restart the MCP connection after changing the executable, arguments or API version. V2 exposes 15 tools; v1 exposes 14.
+Use the executable's full path if the client does not inherit your terminal PATH. A checkout can instead use `uv` with the argument list shown in the README. Restart the MCP connection after changing the executable, arguments or API version. JobMailGate API v2 exposes 21 tools and v1 exposes 14.
 
 If you use Codex, register these executable/argument values through its MCP configuration. Project-scoped registration limits availability to that project; client tool-approval settings are separate from server-side validation.
+
+Ask the agent to call `get_workspace_status` and report `source.backend` and
+`source.document`. Compare these with your chosen backend and workbook filename
+or spreadsheet ID. A fresh workspace has no saved search, analysis or write history.
+This status tool reads local state. Use the online doctor check above to verify
+Google access.
 
 ## 7. Later sessions
 
@@ -109,7 +127,9 @@ The optional local review UI is available through `jobmailgate --config C:/priva
 | `JOBMAILGATE_STATE` | `state` | Per-source local state directory |
 | `JOBMAILGATE_AUTH` | `auth` | Shared local `auth` directory |
 | `JOBMAILGATE_LOG` | `log` | State directory's `logs` subdirectory |
-| `JOBMAILGATE_START_DATE` | `start_date` | Empty means the full scoped email history |
+| `JOBMAILGATE_START_DATE` | `start_date` | UTC start of day for a full scoped scan. Empty covers the scoped history. |
+| `JOBMAILGATE_RESPONSE_DETAIL` | `response_detail` | `detailed`. Use `compact` for V2 replies with a trace ID and a 50-message default page for approved reads. |
+| `JOBMAILGATE_AMBIGUOUS_REJECTION_POLICY` | `ambiguous_rejection_policy` | `needs_attention`. Set `fifo` explicitly to use chronological matching as an inference. |
 | `GOOGLE_CLIENT_SECRET` | — | Path to Gmail OAuth desktop JSON |
 | `GOOGLE_SHEETS_CLIENT_SECRET` | — | Optional separate Sheets OAuth JSON |
 | `JOBMAILGATE_REVIEW_PORT` | — | Local review port, default `8765` |

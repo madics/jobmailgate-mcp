@@ -14,8 +14,8 @@ class HeaderSearch(unittest.TestCase):
 
     def test_queries_target_headers_and_never_search_unscoped_role(self):
         queries = header_search.queries(self.job, "2025-01-01")
-        self.assertIn('subject:"Full Stack AI Engineer" from:"Argo 34" after:2025/01/01', queries)
-        self.assertIn('subject:"4408937870" after:2025/01/01', queries)
+        self.assertIn('subject:"Full Stack AI Engineer" from:"Argo 34" after:1735689599', queries)
+        self.assertIn('subject:"4408937870" after:1735689599', queries)
         self.assertTrue(all("subject:" in q or "from:" in q or "to:" in q for q in queries))
         self.assertNotIn('"Full Stack AI Engineer"', queries)
 
@@ -87,9 +87,9 @@ class HeaderSearch(unittest.TestCase):
     def test_alias_queries_remain_escaped_and_date_bounded(self):
         job = dict(self.job, company='Acme" OR from:private Serbia')
         planned = header_search.queries(job, "2026-01-01")
-        self.assertTrue(all(q.endswith(" after:2026/01/01") for q in planned))
+        self.assertTrue(all(q.endswith(" after:1767225599") for q in planned))
         self.assertFalse(any("from:private" in q for q in planned))
-        self.assertNotIn('from:"private" after:2026/01/01', planned)
+        self.assertNotIn('from:"private" after:1767225599', planned)
 
     def test_corporate_sender_and_subject_are_used(self):
         msg = {

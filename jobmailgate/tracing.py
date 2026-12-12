@@ -7,10 +7,12 @@ from functools import lru_cache
 from typing import Any
 
 import tiktoken
+from mcp import McpError, types
 from mcp.server.fastmcp import FastMCP
 from mcp.types import CallToolResult, TextContent
 
 from . import clients, metrics, store
+from .runtime import SCOPED_CANDIDATES, current
 
 
 def serialized(value: Any) -> str:
@@ -30,12 +32,28 @@ def token_counter() -> Any:
 class TracedFastMCP(FastMCP):
     api_version = "v1"
 
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        # The SDK's tools/call wrapper turns every exception into a tool result.
+        # Check the name outside that wrapper so unknown tools remain JSON-RPC errors.
+        handler = self._mcp_server.request_handlers[types.CallToolRequest]
+
+        async def routed(request: types.CallToolRequest) -> Any:
+            if request.params.name not in {tool.name for tool in await self.list_tools()}:
+                raise McpError(
+                    types.ErrorData(code=types.INVALID_PARAMS, message="Unknown tool name.")
+                )
+            return await handler(request)
+
+        self._mcp_server.request_handlers[types.CallToolRequest] = routed
+
     async def call_tool(self, name: Any, arguments: Any) -> Any:
         trace_id = uuid.uuid4().hex
         context_token = store.TRACE_ID.set(trace_id)
         measurement_values: dict[str, int | float] = {}
         metrics_token = metrics.CURRENT.set(measurement_values)
         clients_token = clients.CURRENT.set({})
+        scope_token = SCOPED_CANDIDATES.set(self.api_version == "v2")
         started = time.perf_counter()
         try:
             store.audit("mcp_tool_started", tool=name, job_id=arguments.get("job_id"))
@@ -116,7 +134,10 @@ class TracedFastMCP(FastMCP):
                     "scope": "arguments_and_response_json_excluding_trace",
                 },
             }
-            response = {**payload, "trace": trace}
+            if self.api_version == "v2" and current().settings.response_detail == "compact":
+                response = {**payload, "trace_id": trace_id}
+            else:
+                response = {**payload, "trace": trace}
             store.audit(
                 "mcp_tool_completed",
                 job_id=arguments.get("job_id"),
@@ -131,6 +152,7 @@ class TracedFastMCP(FastMCP):
                 isError=error_type is not None,
             )
         finally:
+            SCOPED_CANDIDATES.reset(scope_token)
             clients.CURRENT.reset(clients_token)
             metrics.CURRENT.reset(metrics_token)
             store.TRACE_ID.reset(context_token)

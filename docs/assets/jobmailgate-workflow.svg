@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="260" viewBox="0 0 800 260" role="img" aria-labelledby="title desc">
+  <title id="title">JobMailGate workflow</title>
+  <desc id="desc">A coding agent calls JobMailGate MCP. The catalog supplies the search scope, Gmail supplies headers and selected messages, and validated updates go back to the catalog.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M1 1 8 5 1 9" fill="none" stroke="#94a3b8" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect width="800" height="260" rx="16" fill="#0b1220"/>
+  <g fill="#172235" stroke="#64748b">
+    <rect x="24" y="63" width="142" height="64" rx="10"/>
+    <rect x="634" y="63" width="142" height="64" rx="10"/>
+    <rect x="303" y="177" width="194" height="64" rx="10"/>
+  </g>
+  <rect x="303" y="63" width="194" height="64" rx="10" fill="#10313b" stroke="#22d3ee" stroke-width="2"/>
+  <g fill="none" stroke="#94a3b8" stroke-width="1.5" marker-end="url(#arrow)">
+    <path d="M170 95H299" marker-start="url(#arrow)"/>
+    <path d="M501 95H630" marker-start="url(#arrow)"/>
+    <path d="M367 173V131"/>
+    <path d="M433 131V173"/>
+  </g>
+  <g fill="#f1f5f9" font-family="system-ui, sans-serif" font-size="18" font-weight="600" text-anchor="middle">
+    <text x="95" y="101">Coding agent</text>
+    <text x="400" y="101">JobMailGate MCP</text>
+    <text x="705" y="91">Gmail</text>
+    <text x="400" y="204">Job catalog</text>
+  </g>
+  <g fill="#cbd5e1" font-family="system-ui, sans-serif" font-size="14">
+    <text x="234" y="82" text-anchor="middle">MCP tools</text>
+    <text x="565" y="65" text-anchor="middle">Headers and<tspan x="565" dy="16">scoped reads</tspan></text>
+    <text x="705" y="110" text-anchor="middle">Read-only</text>
+    <text x="355" y="156" text-anchor="end">Search scope</text>
+    <text x="445" y="156">Validated updates</text>
+    <text x="400" y="222" text-anchor="middle">Google Sheets / Excel</text>
+  </g>
+</svg>

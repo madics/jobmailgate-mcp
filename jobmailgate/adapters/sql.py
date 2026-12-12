@@ -91,17 +91,30 @@ DISCOVERY_DOCUMENT_SELECT = "SELECT document_id,snapshot FROM run_documents WHER
 
 DISCOVERY_DOCUMENT_INSERT = "INSERT OR IGNORE INTO run_documents VALUES(?,?,?)"
 
-DISCOVERY_STATUS_SELECT = "SELECT summary,mode FROM operation_runs WHERE id=?"
-
-DISCOVERY_STATUS_SELECT_2 = (
-    "SELECT job_id,state,error,candidate_ids FROM run_jobs WHERE run_id=? ORDER BY rowid"
+DISCOVERY_STATUS_SELECT = (
+    "SELECT summary,mode,rejection_policy,rejection_policy_version FROM operation_runs WHERE id=?"
 )
 
-DISCOVERY_SEARCH_JOBS_INSERT = (
-    "INSERT INTO operation_runs(id,catalog,mode,created_at,source_id,account) VALUES(?,?,?,?,?,?)"
-)
+DISCOVERY_STATUS_SELECT_2 = "SELECT job_id,state,error,candidate_ids,discovery_result FROM run_jobs WHERE run_id=? ORDER BY rowid"
+
+DISCOVERY_SEARCH_JOBS_INSERT = "INSERT INTO operation_runs(id,catalog,mode,created_at,source_id,account,rejection_policy,rejection_policy_version) VALUES(?,?,?,?,?,?,?,?)"
 
 DISCOVERY_SEARCH_JOBS_INSERT_2 = "INSERT INTO run_jobs(run_id,job_id) VALUES(?,?)"
+
+DISCOVERY_WORK_INSERT = "INSERT INTO discovery_work(run_id,since,scan,state,catalog_count,selected_count,start_date) VALUES(?,?,?,?,?,?,?)"
+DISCOVERY_WORK_SELECT = "SELECT * FROM discovery_work WHERE run_id=?"
+DISCOVERY_WORK_STATE = "UPDATE discovery_work SET state=? WHERE run_id=?"
+DISCOVERY_WORK_JOB_RESULT = "UPDATE run_jobs SET discovery_result=? WHERE run_id=? AND job_id=?"
+DISCOVERY_WORK_RESET_FAILED = "UPDATE run_jobs SET state='pending',error=NULL,discovery_result=NULL WHERE run_id=? AND state='error'"
+DISCOVERY_WORK_ACTIVE = (
+    "SELECT w.run_id,w.state FROM discovery_work w JOIN operation_runs r ON r.id=w.run_id "
+    "WHERE r.source_id=? AND r.account=? AND w.state IN ('queued','running','interrupted') "
+    "ORDER BY r.rowid DESC LIMIT 100"
+)
+DISCOVERY_WORK_LATEST = (
+    "SELECT w.run_id,w.state FROM discovery_work w JOIN operation_runs r ON r.id=w.run_id "
+    "WHERE r.source_id=? AND r.account=? ORDER BY r.rowid DESC LIMIT 1"
+)
 
 DISCOVERY_SEARCH_JOBS_SELECT = "SELECT count(*) FROM header_candidates h JOIN mail_cache c ON c.message_id=h.message_id AND c.account=? WHERE h.job_id=? AND h.active=1 AND (c.metadata IS NOT NULL OR c.body IS NOT NULL)"
 

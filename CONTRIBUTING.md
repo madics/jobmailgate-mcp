@@ -24,7 +24,7 @@ Add regression tests for observable failures. Use shared helpers rather than imp
 
 Never make live account calls from offline tests. Live verification is explicitly invoked, creates its own copy and must confirm the source is unchanged. Never test writes against the active document.
 
-Use small logical commits. Keep bulk formatting changes separate from behavior changes. Describe the problem, resulting behavior and validation in pull requests. Breaking contract changes require migration notes; v1 remains supported throughout 0.2.x.
+Use small logical commits. Keep bulk formatting changes separate from behavior changes. Describe the problem, resulting behavior and validation in pull requests. Document breaking contract changes in the migration guide. JobMailGate API v1 remains available as a compatibility interface.
 
 Do not commit personal configuration, source spreadsheets, authorization files, state or audit logs. Open an issue with synthetic data and redacted errors. Contributions are under the repository's MIT license.
 

@@ -5,7 +5,8 @@ from typing import Any, cast
 
 from jobmailgate import store
 from jobmailgate.adapters import sql
-from jobmailgate.domain.records import ActiveCatalogRow, RunScope
+from jobmailgate.adapters.scan_repository import ScanKey
+from jobmailgate.domain.records import ActiveCatalogRow, RunJobResult, RunScope, SearchPlan
 
 
 class DiscoveryRepository:
@@ -46,13 +47,38 @@ class DiscoveryRepository:
         source_id: str,
         account: str,
         job_ids: list[str],
+        rejection_policy: str,
+        *,
+        plan: SearchPlan | None = None,
     ) -> None:
         with store.connection(write=True) as con:
             con.execute(
                 sql.DISCOVERY_SEARCH_JOBS_INSERT,
-                (run_id, json.dumps(entries), mode, store.now(), source_id, account),
+                (
+                    run_id,
+                    json.dumps(entries),
+                    mode,
+                    store.now(),
+                    source_id,
+                    account,
+                    rejection_policy,
+                    1,
+                ),
             )
             con.executemany(sql.DISCOVERY_SEARCH_JOBS_INSERT_2, [(run_id, jid) for jid in job_ids])
+            if plan is not None:
+                con.execute(
+                    sql.DISCOVERY_WORK_INSERT,
+                    (
+                        run_id,
+                        plan.since,
+                        plan.scan,
+                        "queued" if job_ids else "completed",
+                        len(entries),
+                        len(job_ids),
+                        plan.start_date,
+                    ),
+                )
 
     def cached_count(self, account: str, job_id: str) -> int:
         with store.connection() as con:
@@ -60,14 +86,80 @@ class DiscoveryRepository:
                 con.execute(sql.DISCOVERY_SEARCH_JOBS_SELECT, (account, job_id)).fetchone()[0]
             )
 
+    def work(self, run_id: str) -> dict[str, Any] | None:
+        with store.connection() as con:
+            row = con.execute(sql.DISCOVERY_WORK_SELECT, (run_id,)).fetchone()
+            return dict(row) if row else None
+
+    def set_work_state(self, run_id: str, state: str, *, retry_failed: bool = False) -> None:
+        with store.connection(write=True) as con:
+            if retry_failed:
+                con.execute(sql.DISCOVERY_WORK_RESET_FAILED, (run_id,))
+            con.execute(sql.DISCOVERY_WORK_STATE, (state, run_id))
+
+    def save_job_result(self, run_id: str, job_id: str, result: RunJobResult) -> None:
+        with store.connection(write=True) as con:
+            con.execute(sql.DISCOVERY_WORK_JOB_RESULT, (json.dumps(result), run_id, job_id))
+
+    def active_work(self, source_id: str, account: str) -> list[dict[str, Any]]:
+        with store.connection() as con:
+            return [
+                dict(row) for row in con.execute(sql.DISCOVERY_WORK_ACTIVE, (source_id, account))
+            ]
+
+    def latest_work(self, source_id: str, account: str) -> dict[str, Any] | None:
+        with store.connection() as con:
+            row = con.execute(sql.DISCOVERY_WORK_LATEST, (source_id, account)).fetchone()
+            return dict(row) if row else None
+
     def save_candidates(
-        self, run_id: str, job_id: str, mode: str, account: str, version: int
+        self,
+        run_id: str,
+        job_id: str,
+        mode: str,
+        account: str,
+        version: int,
+        since_ms: int | None = None,
+        allowed_ids: set[str] | None = None,
+        scope: ScanKey | None = None,
     ) -> tuple[list[str], list[str]]:
         with store.connection(write=True) as con:
-            rows = con.execute(
-                sql.DISCOVERY_SEARCH_JOBS_SELECT_2, (job_id, mode, account, mode, account, version)
-            ).fetchall()
+            if scope is None:
+                rows = con.execute(
+                    sql.DISCOVERY_SEARCH_JOBS_SELECT_2,
+                    (job_id, mode, account, mode, account, version),
+                ).fetchall()
+            else:
+                rows = con.execute(
+                    "SELECT p.message_id,json_extract(p.header,'$.metadata.internal_date') AS timestamp "
+                    "FROM candidate_provenance p WHERE p.job_id=? AND p.source_id=? AND p.account=? "
+                    "AND p.header IS NOT NULL AND NOT EXISTS (SELECT 1 FROM messages m WHERE "
+                    "m.job_id=p.job_id AND m.message_id=p.message_id AND m.state='rejected') "
+                    "AND (?='reconcile' OR NOT EXISTS (SELECT 1 FROM analysis_receipts v "
+                    "JOIN analysis_results a USING (job_id,message_id,account) "
+                    "JOIN operation_runs r ON r.id=a.run_id WHERE r.source_id=p.source_id AND "
+                    "v.job_id=p.job_id AND v.message_id=p.message_id AND v.account=p.account "
+                    "AND v.version=? AND a.outcome IN ('no_change','proposal_created')))",
+                    (job_id, scope.source_id, scope.account, mode, version),
+                ).fetchall()
             ids = [r["message_id"] for r in rows]
+            if allowed_ids is not None:
+                ids = [mid for mid in ids if mid in allowed_ids]
+            if since_ms is not None:
+                timestamps = (
+                    {r["message_id"]: r["timestamp"] for r in rows}
+                    if scope is not None
+                    else {
+                        row["message_id"]: json.loads(row["metadata"]).get("internal_date")
+                        for row in con.execute(
+                            "SELECT message_id,metadata FROM header_candidates WHERE job_id=?",
+                            (job_id,),
+                        )
+                    }
+                )
+                ids = [
+                    mid for mid in ids if timestamps.get(mid) and int(timestamps[mid]) >= since_ms
+                ]
             if mode == "reconcile":
                 con.executemany(
                     sql.DISCOVERY_SEARCH_JOBS_DELETE, [(job_id, mid, account) for mid in ids]

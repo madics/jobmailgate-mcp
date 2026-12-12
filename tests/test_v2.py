@@ -10,6 +10,25 @@ from jobmailgate.mcp_server import create_server
 
 
 class Contracts(SheetsFixture, unittest.TestCase):
+    def test_input_bounds_and_actual_effect_annotations(self):
+        async def exercise():
+            server = create_server("v2")
+            tools = {tool.name: tool for tool in await server.list_tools()}
+            self.assertEqual(
+                tools["search_jobs"].inputSchema["properties"]["mode"]["enum"],
+                ["updates", "reconcile", "cached"],
+            )
+            self.assertEqual(tools["list_jobs"].inputSchema["properties"]["limit"]["maximum"], 100)
+            self.assertTrue(all(t.annotations is not None for t in tools.values()))
+            self.assertFalse(tools["read_new_approved_messages"].annotations.readOnlyHint)
+            self.assertTrue(tools["get_run_status"].annotations.readOnlyHint)
+            with patch("jobmailgate.runs.search_jobs") as search:
+                result = await server.call_tool("search_jobs", {"job_ids": [], "mode": "typo"})
+                self.assertTrue(result.isError)
+                search.assert_not_called()
+
+        asyncio.run(exercise())
+
     def test_v2_output_schema_preserves_compact_payload(self):
         async def exercise():
             server = create_server("v2")
@@ -26,7 +45,7 @@ class Contracts(SheetsFixture, unittest.TestCase):
             v1 = {tool.name for tool in await create_server("v1").list_tools()}
             v2 = {tool.name for tool in await create_server("v2").list_tools()}
             self.assertEqual(len(v1), 14)
-            self.assertEqual(len(v2), 15)
+            self.assertEqual(len(v2), 21)
             self.assertIn("propose_excel_changes", v1)
             self.assertNotIn("propose_excel_changes", v2)
             self.assertTrue({"propose_changes", "get_run_status"} <= v2)

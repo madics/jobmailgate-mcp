@@ -47,6 +47,7 @@ class Application:
 
 
 CURRENT: ContextVar[Application | None] = ContextVar("application", default=None)
+SCOPED_CANDIDATES: ContextVar[bool] = ContextVar("scoped_candidates", default=False)
 
 
 @lru_cache(maxsize=1)

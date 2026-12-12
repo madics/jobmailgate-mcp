@@ -1,11 +1,16 @@
 """Header-only Gmail discovery. Functions in this module never read message bodies."""
 
 import re
+from collections import defaultdict
 from datetime import date, datetime, timezone
 from email.utils import getaddresses
 from typing import Any
 
+from googleapiclient.errors import HttpError
+
 from jobmailgate import mail_cache, matching, metrics
+from jobmailgate.domain.records import ActiveCatalogRow
+from jobmailgate.domain.windows import gmail_after
 
 HEADERS = ["From", "To", "Cc", "Subject", "Date", "Message-ID", "In-Reply-To", "References"]
 
@@ -82,7 +87,7 @@ def company_names(job: Any) -> Any:
     return list(dict.fromkeys(result))
 
 
-def queries(job: Any, start_date: str = "") -> Any:
+def queries(job: Any, start_date: str = "", since_ms: int | None = None) -> Any:
     """Build header-scoped Gmail searches from the workbook, never role-only."""
     company = _phrase(job.get("company", ""))
     role = _phrase(job.get("title", ""))
@@ -90,7 +95,18 @@ def queries(job: Any, start_date: str = "") -> Any:
         raise ValueError("Company name is too short for scoped header discovery.")
     if start_date:
         date.fromisoformat(start_date)
-    suffix = " after:" + start_date.replace("-", "/") if start_date else ""
+    initial_ms = (
+        int(
+            datetime.combine(
+                date.fromisoformat(start_date), datetime.min.time(), timezone.utc
+            ).timestamp()
+            * 1000
+        )
+        if start_date
+        else None
+    )
+    boundary = since_ms if since_ms is not None else initial_ms
+    suffix = " after:" + str(gmail_after(boundary)) if boundary is not None else ""
     result = []
     for name in company_names(job):
         if len(role) >= 3:
@@ -104,6 +120,89 @@ def queries(job: Any, start_date: str = "") -> Any:
         for identifier in matching.job_identifiers(job.get("url", ""))
     ]
     return list(dict.fromkeys(result))
+
+
+def query_audiences(entries: list[ActiveCatalogRow]) -> dict[str, frozenset[str]]:
+    """Identify which selected jobs would independently issue each catalog clause."""
+    owners: dict[str, set[str]] = defaultdict(set)
+    for job in entries:
+        try:
+            clauses = queries(job)
+        except ValueError:
+            # The normal per-job path reports invalid catalog entries.
+            continue
+        for clause in clauses:
+            owners[clause].add(job["id"])
+    return {clause: frozenset(ids) for clause, ids in owners.items()}
+
+
+def _grouped_query(clauses: tuple[str, ...]) -> str:
+    if len(clauses) == 1:
+        return clauses[0]
+    return "{" + " ".join(f"({clause})" for clause in clauses) + "}"
+
+
+def _query_groups(
+    planned: list[str], audiences: dict[str, frozenset[str]] | None
+) -> list[tuple[str, ...]]:
+    if audiences is None:
+        return [(query,) for query in planned]
+    buckets: dict[tuple[frozenset[str], str], list[str]] = defaultdict(list)
+    groups: list[tuple[str, ...]] = []
+    for query in planned:
+        base = re.sub(r" after:-?\d+$", "", query)
+        audience = audiences.get(base)
+        if audience is None:
+            groups.append((query,))
+        else:
+            buckets[audience, query[len(base) :]].append(query)
+    for bucket in buckets.values():
+        group: tuple[str, ...] = ()
+        for query in sorted(bucket):
+            proposed = (*group, query)
+            if group and (len(proposed) > 8 or len(_grouped_query(proposed).encode()) > 1800):
+                groups.append(group)
+                group = ()
+            group = (*group, query)
+        if group:
+            groups.append(group)
+    return groups
+
+
+def _matching_ids(users_api: Any, query: str) -> list[str]:
+    seen: dict[str, None] = {}
+    page = None
+    while True:
+        with metrics.measure("gmail_query"):
+            metrics.add("gmail_query_requests")
+            result = metrics.response_size(
+                users_api.messages()
+                .list(
+                    userId="me",
+                    q=query + " -in:drafts",
+                    includeSpamTrash=False,
+                    pageToken=page,
+                    maxResults=100,
+                )
+                .execute()
+            )
+        for message in result.get("messages", []):
+            seen[message["id"]] = None
+        page = result.get("nextPageToken")
+        if not page:
+            return list(seen)
+
+
+def _group_ids(users_api: Any, clauses: tuple[str, ...]) -> list[str]:
+    try:
+        return _matching_ids(users_api, _grouped_query(clauses))
+    except HttpError as error:
+        if len(clauses) == 1 or error.resp.status not in {400, 414}:
+            raise
+        metrics.add("gmail_group_fallbacks")
+        return list(
+            dict.fromkeys(mid for query in clauses for mid in _matching_ids(users_api, query))
+        )
 
 
 def metadata(message: Any) -> Any:
@@ -200,9 +299,11 @@ def discover(
     query_cache: Any = None,
     thread_cache: Any = None,
     cache_metadata: bool = False,
+    since_ms: int | None = None,
+    audiences: dict[str, frozenset[str]] | None = None,
 ) -> Any:
     """Find candidates using metadata only; callers decide how/when to expose them."""
-    planned = queries(job, start_date)
+    planned = queries(job, start_date, since_ms)
     known = set()
     local_metadata: dict[str, Any] = {}
     candidates = []
@@ -215,10 +316,14 @@ def discover(
         if raw["id"] in known:
             return
         known.add(raw["id"])
+        metrics.add("gmail_headers_considered")
         item = metadata(raw)
+        if since_ms is not None:
+            if not item.get("internal_date") or int(item["internal_date"]) < since_ms:
+                return
         if any(label in item["label_ids"] for label in ("DRAFT", "SPAM", "TRASH")):
             return
-        if start_date and item.get("internal_date"):
+        if since_ms is None and start_date and item.get("internal_date"):
             actual = datetime.fromtimestamp(int(item["internal_date"]) / 1000, timezone.utc).date()
             if actual < date.fromisoformat(start_date):
                 return
@@ -232,67 +337,50 @@ def discover(
             {"metadata": item, "classification": verdict, "signals": signals, "source": source}
         )
 
-    for query in planned:
-        if query in query_cache:
+    for clauses in _query_groups(planned, audiences):
+        key = _grouped_query(clauses)
+        if key in query_cache:
             metrics.add("query_cache_hits")
-            for raw in query_cache[query]:
+            for raw in query_cache[key]:
                 consider(raw, "header_query")
             continue
         query_results = []
-        page = None
-        while True:
-            with metrics.measure("gmail_query"):
-                metrics.add("gmail_query_requests")
-                result = metrics.response_size(
-                    users_api.messages()
-                    .list(
-                        userId="me",
-                        q=query + " -in:drafts",
-                        includeSpamTrash=False,
-                        pageToken=page,
-                        maxResults=100,
-                    )
-                    .execute()
-                )
-            for msg in result.get("messages", []):
-                raw = local_metadata.get(msg["id"])
-                if raw is None and cache_metadata:
-                    raw = mail_cache.get(msg["id"], "metadata")
-                if raw is None:
-                    with metrics.measure("gmail_metadata"):
-                        metrics.add("gmail_metadata_requests")
-                        raw = metrics.response_size(
-                            users_api.messages()
-                            .get(
-                                userId="me",
-                                id=msg["id"],
-                                format="metadata",
-                                metadataHeaders=HEADERS,
-                            )
-                            .execute()
+        for message_id in _group_ids(users_api, clauses):
+            raw = local_metadata.get(message_id)
+            if raw is None and cache_metadata:
+                raw = mail_cache.get(message_id, "metadata")
+            if raw is None:
+                with metrics.measure("gmail_metadata"):
+                    metrics.add("gmail_metadata_requests")
+                    raw = metrics.response_size(
+                        users_api.messages()
+                        .get(
+                            userId="me",
+                            id=message_id,
+                            format="metadata",
+                            metadataHeaders=HEADERS,
                         )
-                    raw = {
-                        k: v
-                        for k, v in raw.items()
-                        if k in ("id", "threadId", "internalDate", "labelIds", "payload")
-                    }
-                    raw["payload"] = {"headers": metadata(raw)["headers"]}
-                    if cache_metadata:
-                        mail_cache.put(msg["id"], "metadata", raw)
-                local_metadata[msg["id"]] = raw
-                # Current query membership, rather than cached labels, establishes visibility.
-                raw = dict(
-                    raw,
-                    labelIds=[
-                        x for x in raw.get("labelIds", []) if x not in ("DRAFT", "SPAM", "TRASH")
-                    ],
-                )
-                query_results.append(raw)
-                consider(raw, "header_query")
-            page = result.get("nextPageToken")
-            if not page:
-                break
-        query_cache[query] = query_results
+                        .execute()
+                    )
+                raw = {
+                    k: v
+                    for k, v in raw.items()
+                    if k in ("id", "threadId", "internalDate", "labelIds", "payload")
+                }
+                raw["payload"] = {"headers": metadata(raw)["headers"]}
+                if cache_metadata:
+                    mail_cache.put(message_id, "metadata", raw)
+            local_metadata[message_id] = raw
+            # Current query membership, rather than cached labels, establishes visibility.
+            raw = dict(
+                raw,
+                labelIds=[
+                    x for x in raw.get("labelIds", []) if x not in ("DRAFT", "SPAM", "TRASH")
+                ],
+            )
+            query_results.append(raw)
+            consider(raw, "header_query")
+        query_cache[key] = query_results
     for thread_id in approved_threads:
         if thread_id in thread_cache:
             thread = thread_cache[thread_id]

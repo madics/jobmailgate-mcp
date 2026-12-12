@@ -4,8 +4,11 @@ import uuid
 from typing import Any
 
 from jobmailgate import config, mail_cache, metrics, proposals, runs, store
+from jobmailgate.adapters import analysis_plan_repository, status_repository
 from jobmailgate.adapters.backends import backend
-from jobmailgate.domain.records import ProposalInput, WriteBatchResult
+from jobmailgate.application import finalize_analysis
+from jobmailgate.domain.errors import ErrorCode
+from jobmailgate.domain.records import ProposalInput, WriteBatchResult, WriteOutcome
 
 
 def create(job_id: str, payload: ProposalInput, run_id: str = "") -> str:
@@ -29,10 +32,42 @@ def create(job_id: str, payload: ProposalInput, run_id: str = "") -> str:
 
 def apply_changes(proposal_ids: list[str]) -> WriteBatchResult:
     runs.identifiers(proposal_ids, "proposal_ids")
+    linked = analysis_plan_repository.linked(proposal_ids)
+    outcome: dict[str, WriteOutcome] = {}
+    allowed: dict[str, dict[str, Any]] = {}
+    pending = []
+    for pid in proposal_ids:
+        if pid in linked:
+            plan = linked[pid]
+            try:
+                with runs.scope(plan["run_id"], plan["job_id"]):
+                    pass
+            except ValueError:
+                outcome[pid] = {
+                    "proposal_id": pid,
+                    "state": "error",
+                    "error_code": ErrorCode.AUTHORIZATION.value,
+                    "error": "Proposal is outside the current source or Gmail authorization.",
+                }
+                continue
+            allowed[pid] = plan
+            recorded = finalize_analysis.resume_write_result(plan)
+            if recorded is not None:
+                outcome[pid] = recorded
+                continue
+        pending.append(pid)
     with metrics.collect() as measurements:
-        results = backend().apply(proposal_ids)
-    by_id = {result["proposal_id"]: result for result in results}
-    return {"results": [by_id[pid] for pid in proposal_ids], "metrics": measurements}
+        if pending:
+            outcome.update({row["proposal_id"]: row for row in backend().apply(pending)})
+        for pid, plan in allowed.items():
+            finalize_analysis.finalize(outcome[pid], plan)
+    confirmed = [
+        row["proposal_id"]
+        for row in outcome.values()
+        if row["state"] == "applied" and "replayed" not in row
+    ]
+    status_repository.record_confirmed(confirmed, runs.source_identity(), mail_cache.account_key())
+    return {"results": [outcome[pid] for pid in proposal_ids], "metrics": measurements}
 
 
 def load_proposals(ids: list[str]) -> list[dict[str, Any] | None]:

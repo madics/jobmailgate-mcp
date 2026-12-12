@@ -9,6 +9,9 @@ from jobmailgate import config
 from jobmailgate.domain.records import ProposalInput
 
 TRACE_ID: ContextVar[str | None] = ContextVar("jobmailgate_trace_id", default=None)
+ACTIVE_WRITE: ContextVar[tuple[Path, sqlite3.Connection] | None] = ContextVar(
+    "jobmailgate_active_write", default=None
+)
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, company TEXT NOT NULL, title TEXT NOT NULL, url TEXT NOT NULL, row_number INTEGER NOT NULL, active INTEGER NOT NULL DEFAULT 1);
@@ -32,7 +35,7 @@ CREATE TABLE IF NOT EXISTS run_documents(run_id TEXT PRIMARY KEY, document_id TE
 CREATE TABLE IF NOT EXISTS write_batches(id TEXT PRIMARY KEY, document_id TEXT NOT NULL, proposal_ids TEXT NOT NULL, before_state TEXT NOT NULL, plan TEXT NOT NULL, outcome TEXT NOT NULL, trace_id TEXT, created_at TEXT NOT NULL);
 """
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 8
 _INITIALIZED: set[Path] = set()
 
 
@@ -74,7 +77,71 @@ def _migration_two(con: Any) -> Any:
         con.execute(f"CREATE INDEX IF NOT EXISTS {name} ON {table}({fields})")
 
 
-MIGRATIONS = {1: _migration_one, 2: _migration_two}
+def _migration_three(con: Any) -> None:
+    con.execute("""CREATE TABLE discovery_checkpoints(
+        source_id TEXT NOT NULL, account TEXT NOT NULL, job_id TEXT NOT NULL,
+        query_fingerprint TEXT NOT NULL, scan_started_at TEXT NOT NULL,
+        completed_at TEXT NOT NULL, lower_bound TEXT,
+        candidate_count INTEGER NOT NULL, PRIMARY KEY(source_id,account,job_id,query_fingerprint))""")
+    con.execute("""CREATE TABLE candidate_provenance(
+        source_id TEXT NOT NULL, account TEXT NOT NULL, job_id TEXT NOT NULL,
+        message_id TEXT NOT NULL, discovered_at TEXT NOT NULL,
+        PRIMARY KEY(source_id,account,job_id,message_id))""")
+    con.execute(
+        "CREATE INDEX candidate_provenance_job ON candidate_provenance(source_id,account,job_id)"
+    )
+
+
+def _migration_four(con: Any) -> None:
+    con.execute("""CREATE TABLE confirmed_writes(
+        proposal_id TEXT PRIMARY KEY, source_id TEXT NOT NULL,
+        account TEXT NOT NULL, confirmed_at TEXT NOT NULL)""")
+    con.execute(
+        "CREATE INDEX confirmed_writes_scope ON confirmed_writes(source_id,account,confirmed_at)"
+    )
+
+
+def _migration_five(con: Any) -> None:
+    con.execute("ALTER TABLE operation_runs ADD COLUMN rejection_policy TEXT")
+    con.execute("ALTER TABLE operation_runs ADD COLUMN rejection_policy_version INTEGER")
+
+
+def _migration_six(con: Any) -> None:
+    con.execute("ALTER TABLE candidate_provenance ADD COLUMN header TEXT")
+    con.execute("ALTER TABLE candidate_provenance ADD COLUMN read_at TEXT")
+    con.execute("ALTER TABLE candidate_provenance ADD COLUMN assigned_case_id TEXT")
+
+
+def _migration_seven(con: Any) -> None:
+    con.execute("""CREATE TABLE analysis_plans(
+        id TEXT PRIMARY KEY, run_id TEXT NOT NULL, job_id TEXT NOT NULL,
+        request_id TEXT NOT NULL, digest TEXT NOT NULL, message_ids TEXT NOT NULL,
+        facts TEXT NOT NULL, note TEXT NOT NULL, case_ids TEXT NOT NULL,
+        proposal_id TEXT UNIQUE, state TEXT NOT NULL,
+        created_at TEXT NOT NULL, UNIQUE(run_id,request_id)
+    )""")
+
+
+def _migration_eight(con: Any) -> None:
+    con.execute("""CREATE TABLE discovery_work(
+        run_id TEXT PRIMARY KEY REFERENCES operation_runs(id),
+        since TEXT NOT NULL, scan TEXT NOT NULL, state TEXT NOT NULL,
+        catalog_count INTEGER NOT NULL, selected_count INTEGER NOT NULL,
+        start_date TEXT NOT NULL
+    )""")
+    con.execute("ALTER TABLE run_jobs ADD COLUMN discovery_result TEXT")
+
+
+MIGRATIONS = {
+    1: _migration_one,
+    2: _migration_two,
+    3: _migration_three,
+    4: _migration_four,
+    5: _migration_five,
+    6: _migration_six,
+    7: _migration_seven,
+    8: _migration_eight,
+}
 
 
 def initialize(state: Any = None) -> Any:
@@ -129,6 +196,12 @@ def initialize(state: Any = None) -> Any:
 def connection(write: bool = False, state: Any = None) -> Iterator[Any]:
     state = state or config.STATE
     path = state / "state.sqlite3"
+    active = ACTIVE_WRITE.get()
+    if active is not None:
+        if path.resolve() != active[0]:
+            raise RuntimeError("Cannot change state databases inside an atomic operation.")
+        yield active[1]
+        return
     if path.resolve() not in _INITIALIZED or not path.exists():
         # Compatibility for direct Python integrations. CLI initializes at startup.
         initialize(state)
@@ -146,6 +219,17 @@ def connection(write: bool = False, state: Any = None) -> Iterator[Any]:
         raise
     finally:
         con.close()
+
+
+@contextmanager
+def atomic_write() -> Iterator[Any]:
+    """Share one write transaction across repository operations in one synchronous item."""
+    with connection(write=True) as con:
+        token = ACTIVE_WRITE.set(((config.STATE / "state.sqlite3").resolve(), con))
+        try:
+            yield con
+        finally:
+            ACTIVE_WRITE.reset(token)
 
 
 class SQLiteRepository:

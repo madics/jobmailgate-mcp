@@ -24,6 +24,8 @@ class Settings(BaseModel):
     auth: Path
     log: Path
     start_date: str = ""
+    response_detail: Literal["detailed", "compact"] = "detailed"
+    ambiguous_rejection_policy: Literal["needs_attention", "fifo"] = "needs_attention"
 
     @field_validator("start_date")
     @classmethod
@@ -87,4 +89,15 @@ class Settings(BaseModel):
             auth=path("AUTH", "auth", local / "auth"),
             log=path("LOG", "log", state / "logs"),
             start_date=configured("START_DATE", data.get("start_date", "")),
+            response_detail=cast(
+                Literal["detailed", "compact"],
+                configured("RESPONSE_DETAIL", data.get("response_detail", "detailed")),
+            ),
+            ambiguous_rejection_policy=cast(
+                Literal["needs_attention", "fifo"],
+                configured(
+                    "AMBIGUOUS_REJECTION_POLICY",
+                    data.get("ambiguous_rejection_policy", "needs_attention"),
+                ),
+            ),
         )

@@ -42,7 +42,7 @@ def save_credentials(creds: Any, destination: Any = None) -> Any:
         temporary.unlink(missing_ok=True)
 
 
-def credentials() -> Any:
+def credentials(*, persist_credentials: bool = True) -> Any:
     if not token_path().exists():
         raise AuthorizationError(
             "Sheets authorization required: uv run python -m jobmailgate sheets-auth"
@@ -53,7 +53,8 @@ def credentials() -> Any:
     if creds.expired and creds.refresh_token:
         try:
             creds.refresh(Request())
-            save_credentials(creds)
+            if persist_credentials:
+                save_credentials(creds)
         except RefreshError:
             raise AuthorizationError(
                 "Sheets authorization revoked or expired; run sheets-auth again."

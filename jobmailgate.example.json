@@ -1,4 +1,6 @@
 {
   "backend": "xlsx",
-  "spreadsheet_id": ""
+  "spreadsheet_id": "",
+  "response_detail": "detailed",
+  "ambiguous_rejection_policy": "needs_attention"
 }

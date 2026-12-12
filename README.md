@@ -9,7 +9,7 @@
 <p align="center">
   <a href="https://github.com/madics/jobmailgate-mcp/actions/workflows/checks.yml"><img src="https://github.com/madics/jobmailgate-mcp/actions/workflows/checks.yml/badge.svg?branch=main" alt="CI checks"></a>
   <a href="pyproject.toml"><img src="https://img.shields.io/badge/Python-3.13%20%7C%203.14-22d3ee?style=flat-square&amp;labelColor=0b1220" alt="Python 3.13 and 3.14"></a>
-  <a href="docs/tools.md"><img src="https://img.shields.io/badge/MCP-v2-a3e635?style=flat-square&amp;labelColor=0b1220" alt="MCP v2"></a>
+  <a href="docs/tools.md"><img src="https://img.shields.io/badge/JobMailGate_API-v2-a3e635?style=flat-square&amp;labelColor=0b1220" alt="JobMailGate API v2"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-22d3ee?style=flat-square&amp;labelColor=0b1220" alt="MIT license"></a>
 </p>
 
@@ -54,22 +54,12 @@ Your job search lives across a spreadsheet and recruitment emails. JobMailGate g
 
 ## How it works
 
-```mermaid
-flowchart LR
-    Catalog["Job catalog<br/>Google Sheets / Excel"] -->|Search scope| Gate["JobMailGate MCP"]
-    Agent["Your coding agent"] <-->|MCP tools| Gate
-    Gate <-->|Headers and scoped reads| Gmail["Gmail<br/>read-only"]
-    Gate -->|Validated updates| Catalog
-    classDef source fill:#0b1220,stroke:#64748b,color:#f1f5f9
-    classDef gateway fill:#10313b,stroke:#22d3ee,color:#f1f5f9,stroke-width:2px
-    class Catalog,Agent,Gmail source
-    class Gate gateway
-```
+![The coding agent calls JobMailGate MCP, which reads Gmail within the scope of the Excel or Google Sheets catalog and writes validated updates back to the catalog.](docs/assets/jobmailgate-workflow.svg)
 
 1. **Select jobs** from the current catalog and discover candidate headers.
 2. **Read selected candidates** and connect messages to the correct role and application attempt.
-3. **Prepare and apply updates** with dates, sources, notes, and selection phases.
-4. **Complete the analysis** after the facts are saved, so the next run can focus on unfinished work.
+3. **Prepare decisions** with dates, sources, notes, and selection phases. Apply any proposals returned for changes to the catalog.
+4. **Check the outcome.** The server verifies the saved facts before completing analysis, so the next run can focus on unfinished work.
 
 JobMailGate runs locally as a stdio MCP server. Your MCP client supplies the agent. The server does not call a language model or schedule periodic updates.
 
@@ -79,8 +69,10 @@ You need **Python 3.13 or 3.14**, [uv](https://docs.astral.sh/uv/getting-started
 
 ### 1. Install
 
+These commands install the JobMailGate 0.4.0 development branch.
+
 ```sh
-git clone https://github.com/madics/jobmailgate-mcp.git
+git clone --branch feat/mcp-workflow-improvements --single-branch https://github.com/madics/jobmailgate-mcp.git
 cd jobmailgate-mcp
 uv tool install . --python 3.13
 jobmailgate --help
@@ -94,6 +86,8 @@ Google requires a one-time OAuth setup using your own Cloud project. Gmail uses 
 
 **Follow the [complete setup guide](docs/setup.md)** for configuration, API enablement, authorization, and a disposable-copy verification. The guide explains each Google step before you run it.
 
+After setup, run `jobmailgate --config C:/private/jobmailgate.json doctor` with your own configuration path. The local check covers the configured document, database and token files. Run it with `--online` after authorization if you also want to verify access to Gmail and, for the Sheets backend, the configured spreadsheet.
+
 ### 3. Add the server to your MCP client
 
 After setup, use this executable and argument sequence in your client's MCP configuration:
@@ -104,6 +98,12 @@ jobmailgate --config C:/private/jobmailgate.json serve --api-version v2
 
 Use an absolute path to your private configuration file and adapt the path to your system. Client configuration formats differ; see [MCP registration](docs/setup.md#6-register-the-mcp-server).
 
+Ask your agent to confirm the connection before your first search:
+
+> Call `get_workspace_status` and tell me which backend and document it reports.
+
+Compare `source.backend` and `source.document` with your configuration. Expect `xlsx` and your workbook filename, or `sheets` and your spreadsheet ID. A fresh workspace has no saved search, analysis or write history yet.
+
 <details>
 <summary>Launching from a checkout or upgrading an existing setup</summary>
 
@@ -113,7 +113,7 @@ From a checkout, every command also works as `uv run python -m jobmailgate`. A c
 uv run --project C:/tools/jobmailgate-mcp python -m jobmailgate --config C:/private/jobmailgate.json serve --api-version v2
 ```
 
-Existing `jobtracker` launchers, `server.py`, `JOB_STATUS_*` variables, and `job-status.json` files remain supported. Existing authentication and state directories are reused. MCP v1 remains available throughout 0.2.x with `serve --api-version v1`.
+Existing `jobtracker` launchers, `server.py`, `JOB_STATUS_*` variables, and `job-status.json` files remain supported. Existing authentication and state directories are reused. The JobMailGate API v1 compatibility interface is available with `serve --api-version v1`.
 
 Read [migration and recovery](docs/migration.md) before upgrading a live installation.
 
@@ -121,9 +121,11 @@ Read [migration and recovery](docs/migration.md) before upgrading a live install
 
 ## Try it with your agent
 
-> Use JobMailGate to check the jobs marked `3 Cekam`. Review candidate headers, read relevant messages, and update applications, dates, and interview stages with sources. Save new evidence even when the status is unchanged. Apply age-based rejection only if I explicitly request it.
+> Use JobMailGate to check for updates to the job titled `Example job title`. Review the candidate headers and read the messages you need to establish what happened. You may apply verified updates for this job, with source messages for application dates, statuses and interview stages. Save new evidence even when the status is unchanged. Apply age-based rejection only if I explicitly request it.
 
-`3 Cekam` is an example status label. Use the exact labels in your catalog; the server keeps them as text.
+Replace `Example job title` with a title in your catalog. If more than one job matches, identify the intended listing by company before searching.
+
+The first automatic search establishes a baseline for that job. Later searches use the checkpoint to look for new messages and include previously discovered candidates with unfinished analysis.
 
 Validated writes apply without a second confirmation dialog. The optional local review UI is available for inspection and manual corrections.
 
@@ -131,16 +133,16 @@ Validated writes apply without a second confirmation dialog. The optional local 
 <summary>The tool sequence behind that request</summary>
 
 ```text
-list_jobs -> search_jobs -> list_header_candidates -> read_candidate_messages
-          -> assign_candidate_messages -> propose_changes -> apply_changes
-          -> complete_job_analysis
+list_jobs -> start_search -> get_run_status -> get_review_batch
 ```
 
-Pass the returned `run_id` through the workflow. Reading a message does not finish its analysis. Completion checks that the reported facts are saved; unknown dates remain empty with an explanation.
+Pass the job ID from `list_jobs` to `start_search`. For a group, pass exact `include_statuses` or `exclude_statuses` when the request limits which jobs to check. The server applies these filters before it contacts Gmail. Keep the returned `run_id` and use `get_run_status` to see when discovery completes.
+
+Page `get_review_batch` with its `next_cursor`. If discovery succeeds and there are no candidates to process, stop. Otherwise, use `read_candidate_messages` for relevant bodies and submit decisions with `prepare_analysis_batch`. Preparation saves work locally. Call `apply_changes` for proposal IDs returned by successful preparation. Report confirmed writes from the individual apply results and identify any unfinished work.
 
 For recovery without Gmail calls, use `search_jobs(mode="cached")` and `read_candidate_messages(cache_only=true)`. Missing cached bodies fail explicitly.
 
-See the [full MCP tool reference](docs/tools.md) for arguments, payloads, limits, and error states.
+See the [full batch example](docs/tools.md#batch-review-workflow) and the [individual tool contracts](docs/tools.md#versions) for arguments, limits and advanced operations.
 
 </details>
 

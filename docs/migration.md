@@ -1,4 +1,4 @@
-# Upgrading to 0.2 and recovering failures
+# Upgrading JobMailGate and recovering failures
 
 ## JobMailGate naming
 
@@ -28,7 +28,12 @@ An old pending proposal is never automatically applied or rewritten. V1/v2 trans
 
 V2 renames `propose_excel_changes` to `propose_changes`; pass a `proposal` object instead of `proposal_json`. Completion uses a `facts` object instead of `facts_json`. Query saved runs through `get_run_status(run_id)` rather than `search_all_jobs(run_id=...)`. Structured errors replace fatal string errors. All current tool details are in [tools](tools.md).
 
-V1 remains available throughout 0.2.x. Restart the MCP process after changing its API-version argument. Removal of v1 is a future breaking release, not part of 0.2.
+For the background discovery interface, restart the MCP connection and confirm
+that `start_search` and `resume_search` are exposed. Existing synchronous runs
+can still be inspected with `get_run_status`. New background runs retain the
+catalog selection and time window across restarts.
+
+V1 remains available as a compatibility interface. Restart the MCP process after changing its API-version argument.
 
 ## Uncertain writes
 
@@ -37,3 +42,16 @@ Do not retry by constructing new proposals. Inspect the returned proposal/batch 
 For an interrupted analysis, inspect the saved run and pending proposals, then resume the run or recover discovered candidates with cached mode. Reading a message alone never marks its facts as saved.
 
 **Never restore an older database over newer successful writes.** First stop processes, preserve both states, inspect the destination and journals, and reconcile the actual outcome. A database backup is not an automatic undo operation for Google Sheets.
+## Upgrade to 0.3.0
+
+Stop existing server processes and back up the configured state directory before
+upgrading. Start the new server, run `jobmailgate doctor`, and verify the JobMailGate
+API v2 schemas in the MCP client. You can run `jobmailgate doctor --online` to check
+Gmail and configured Sheets access without writing to the document. The application
+backs up the SQLite database before a schema migration as well.
+
+V2 starts a scoped baseline when it has no trustworthy checkpoint or candidate
+header provenance for the current source and authorization. Old records stay in
+the database. Run `search_job` or `search_jobs` again before using V2 to read saved
+headers from an earlier version. Preserve the private `fifo` setting if your
+workflow relies on chronological inference.
