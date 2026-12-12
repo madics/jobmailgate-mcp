@@ -163,6 +163,10 @@ Acceptance: full offline gate and verified API examples.
 Embed a repository SVG so the README can display the workflow as an image.
 Acceptance: valid SVG, accessible image text, and passing repository checks.
 
+## C25 — test(release): check background tools in the installed wheel
+Update the isolated stdio smoke check for the V2 tool list.
+Acceptance: both launchers expose the expected V1 and V2 tools in CI.
+
 ## Rollout
 Stop old servers, back up state, upgrade, restart MCP and inspect actual tool schemas.
 Preserve private FIFO preference without committing private configuration. Do not

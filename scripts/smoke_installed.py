@@ -48,11 +48,11 @@ async def main() -> None:
             )
             assert result.returncode == 0, result.stderr
             assert "JobMailGate MCP" in result.stdout
-        for module, api, count, name in [
-            ("jobmailgate", "v1", 14, "propose_excel_changes"),
-            ("jobmailgate", "v2", 19, "propose_changes"),
-            ("jobtracker", "v1", 14, "propose_excel_changes"),
-            ("jobtracker", "v2", 19, "propose_changes"),
+        for module, api, count, expected_names in [
+            ("jobmailgate", "v1", 14, {"propose_excel_changes"}),
+            ("jobmailgate", "v2", 21, {"propose_changes", "start_search", "resume_search"}),
+            ("jobtracker", "v1", 14, {"propose_excel_changes"}),
+            ("jobtracker", "v2", 21, {"propose_changes", "start_search", "resume_search"}),
         ]:
             params = StdioServerParameters(
                 command=sys.executable,
@@ -65,8 +65,9 @@ async def main() -> None:
                     initialized = await session.initialize()
                     assert initialized.serverInfo.name == "JobMailGate MCP"
                     tools = await session.list_tools()
-                    assert len(tools.tools) == count
-                    assert name in {tool.name for tool in tools.tools}
+                    names = {tool.name for tool in tools.tools}
+                    assert len(names) == count, (module, api, names)
+                    assert expected_names <= names, (module, api, expected_names - names)
     print(
         "JobMailGate wheel: new and legacy launchers discover both MCP interfaces without credentials."
     )
