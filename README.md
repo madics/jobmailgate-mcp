@@ -54,17 +54,7 @@ Your job search lives across a spreadsheet and recruitment emails. JobMailGate g
 
 ## How it works
 
-```mermaid
-flowchart LR
-    Catalog["Job catalog<br/>Google Sheets / Excel"] -->|Search scope| Gate["JobMailGate MCP"]
-    Agent["Your coding agent"] <-->|MCP tools| Gate
-    Gate <-->|Headers and scoped reads| Gmail["Gmail<br/>read-only"]
-    Gate -->|Validated updates| Catalog
-    classDef source fill:#0b1220,stroke:#64748b,color:#f1f5f9
-    classDef gateway fill:#10313b,stroke:#22d3ee,color:#f1f5f9,stroke-width:2px
-    class Catalog,Agent,Gmail source
-    class Gate gateway
-```
+![The coding agent calls JobMailGate MCP, which reads Gmail within the scope of the Excel or Google Sheets catalog and writes validated updates back to the catalog.](docs/assets/jobmailgate-workflow.svg)
 
 1. **Select jobs** from the current catalog and discover candidate headers.
 2. **Read selected candidates** and connect messages to the correct role and application attempt.

@@ -159,6 +159,10 @@ Acceptance: equivalent candidate sets, pagination and API call measurements.
 Document filtering, automatic checkpoints, MCP recovery and confirmed grouped writes.
 Acceptance: full offline gate and verified API examples.
 
+## C24 — docs(readme): use a static workflow diagram
+Embed a repository SVG so the README can display the workflow as an image.
+Acceptance: valid SVG, accessible image text, and passing repository checks.
+
 ## Rollout
 Stop old servers, back up state, upgrade, restart MCP and inspect actual tool schemas.
 Preserve private FIFO preference without committing private configuration. Do not
