@@ -118,14 +118,22 @@ class WorkspaceStatus(ToolResult):
     pending_proposal_ids: list[str]
     active_search_runs: list[dict[str, str]]
     latest_search_run: dict[str, str] | None
+    unfinished_run_count: int
+    history_gap_count: int
+    history_gaps: list[dict[str, Any]]
+    pending_proposal_count: int
+    unfinished_next_offset: int | None
+    gap_next_offset: int | None
 
 
 class SearchStarted(ToolResult):
-    run_id: str
-    state: Literal["queued", "running", "completed", "interrupted"]
+    run_id: str | None = None
+    state: Literal["queued", "running", "completed", "interrupted", "preview"]
     catalog_count: int
     selected_count: int
     excluded_count: int
+    windows: dict[str, int] = Field(default_factory=dict)
+    reasons: dict[str, int] = Field(default_factory=dict)
 
 
 class Diagnostics(ToolResult):

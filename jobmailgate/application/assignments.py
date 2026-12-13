@@ -68,13 +68,16 @@ def search(
     _session: Any = None,
     since_ms: int | None = None,
     scope: ScanKey | None = None,
+    before_ms: int | None = None,
 ) -> dict[str, Any]:
     _page(offset, limit)
     if not isinstance(only_unread, bool):
         raise ValueError("only_unread must be a boolean")
     entries, _ = workbook.refresh()
     with workbook.catalog_scope(entries):
-        return _search_in_catalog(job_id, offset, limit, only_unread, _session, since_ms, scope)
+        return _search_in_catalog(
+            job_id, offset, limit, only_unread, _session, since_ms, scope, before_ms
+        )
 
 
 def _search_in_catalog(
@@ -85,6 +88,7 @@ def _search_in_catalog(
     _session: Any = None,
     since_ms: int | None = None,
     scope: ScanKey | None = None,
+    before_ms: int | None = None,
 ) -> dict[str, Any]:
     _page(offset, limit)
     if not isinstance(only_unread, bool):
@@ -109,6 +113,7 @@ def _search_in_catalog(
             cache_metadata=True,
             since_ms=since_ms,
             audiences=session.get("query_audiences"),
+            before_ms=before_ms,
         )
         found["candidates"] = [
             item for item in found["candidates"] if item["metadata"]["id"] not in rejected

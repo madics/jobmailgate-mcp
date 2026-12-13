@@ -1,5 +1,6 @@
 """Run explicitly requested discovery outside the MCP request lifecycle."""
 
+import json
 import logging
 from contextvars import Context, copy_context
 from queue import Queue
@@ -10,6 +11,7 @@ from filelock import FileLock, Timeout
 
 from jobmailgate import clients, config, metrics
 from jobmailgate.application import discovery
+from jobmailgate.domain.records import SearchPlan
 
 repository = discovery.repository
 _queue: Queue[tuple[Context, str, FileLock]] = Queue()
@@ -61,6 +63,12 @@ def _execute(run_id: str) -> None:
                     measurements,
                     durable=True,
                     account=scope["account"],
+                    plan=SearchPlan(
+                        work["since"],
+                        work["scan"],
+                        work["start_date"],
+                        **json.loads(work["options"]),
+                    ),
                 )
             discovery.save_search_summary(result, background=True)
     except Exception:

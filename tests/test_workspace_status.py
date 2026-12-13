@@ -10,9 +10,9 @@ from jobmailgate.mcp_server import create_server
 
 class WorkspaceStatusTests(AgentFixture, unittest.TestCase):
     def test_offline_status_distinguishes_unknown_and_completed_scans(self):
-        async def read():
+        async def read(**arguments):
             with patch("jobmailgate.gmail.service", side_effect=AssertionError("network")):
-                return await create_server("v2").call_tool("get_workspace_status", {})
+                return await create_server("v2").call_tool("get_workspace_status", arguments)
 
         initial = asyncio.run(read())
         self.assertFalse(initial.isError, initial.structuredContent)
@@ -23,4 +23,7 @@ class WorkspaceStatusTests(AgentFixture, unittest.TestCase):
         after = asyncio.run(read())
         self.assertIsNotNone(after.structuredContent["discovery"]["last_successful_at"])
         self.assertIsNone(after.structuredContent["writes"]["last_confirmed_at"])
-        self.assertTrue(after.structuredContent["unfinished_runs"])
+        self.assertGreater(after.structuredContent["unfinished_run_count"], 0)
+        self.assertEqual(after.structuredContent["unfinished_runs"], [])
+        details = asyncio.run(read(view="details"))
+        self.assertTrue(details.structuredContent["unfinished_runs"])

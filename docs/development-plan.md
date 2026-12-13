@@ -167,6 +167,21 @@ Acceptance: valid SVG, accessible image text, and passing repository checks.
 Update the isolated stdio smoke check for the V2 tool list.
 Acceptance: both launchers expose the expected V1 and V2 tools in CI.
 
+## C26 — feat(search): bound routine Gmail discovery and track history gaps
+Add strict discovery, optional preview, explicit checkpoint seeding and targeted history backfill.
+
+## C27 — feat(review): page compact unresolved evidence by search window
+Review recent unresolved messages, including interrupted discovery, and page workspace backlog.
+
+## C28 — feat(writes): prepare administrative status proposals in one batch
+Use one Sheets snapshot and validate requests before reporting individual proposal outcomes.
+
+## C29 — perf(sheets): verify single-status writes with targeted reads
+Keep identity, conflict, presentation and recovery checks with narrower provider reads.
+
+## C30 — test(workflow): measure and document the scoped workflow
+Exercise the synthetic workload and both installed MCP interfaces.
+
 ## Rollout
 Stop old servers, back up state, upgrade, restart MCP and inspect actual tool schemas.
 Preserve private FIFO preference without committing private configuration. Do not

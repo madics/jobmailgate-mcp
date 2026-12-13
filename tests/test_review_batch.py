@@ -43,3 +43,38 @@ class ReviewBatchTests(AgentFixture, unittest.TestCase):
         self.assertFalse(result.isError, result.structuredContent)
         self.assertEqual(result.structuredContent["candidates"], [])
         self.assertIsNone(result.structuredContent["next_cursor"])
+
+    def test_compact_window_includes_carried_unfinished_evidence(self):
+        job_id = self.jobs[0]["id"]
+        runs.search_jobs([job_id], since="2023-11-13T00:00:00Z")
+        current = runs.search_jobs([job_id], since="2023-11-13T00:00:00Z")
+        server = create_server()
+
+        async def exercise():
+            args = {"run_id": current["run_id"], "view": "compact"}
+            window = await server.call_tool(
+                "get_review_batch", {**args, "candidate_scope": "window_unfinished"}
+            )
+            self.assertFalse(window.isError, window.structuredContent)
+            self.assertEqual(
+                window.structuredContent["candidates"],
+                [
+                    {
+                        "job_id": job_id,
+                        "message_id": "m1",
+                        "internal_date": "1700000000000",
+                        "sender": "jobs@acme.com",
+                        "subject": "Software Engineer",
+                        "inclusion_reason": "previously_discovered",
+                    }
+                ],
+            )
+            for filters in [
+                {"candidate_scope": "new"},
+                {"candidate_scope": "window_unfinished", "received_after": "2023-11-14T22:13:20Z"},
+            ]:
+                answer = await server.call_tool("get_review_batch", {**args, **filters})
+                self.assertFalse(answer.isError, answer.structuredContent)
+                self.assertEqual(answer.structuredContent["candidates"], [])
+
+        asyncio.run(exercise())

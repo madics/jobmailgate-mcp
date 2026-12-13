@@ -7,10 +7,22 @@ import uuid
 from typing import Any
 
 from jobmailgate import config, metrics, proposals, sheets, store, workbook
+from jobmailgate.adapters.sheets import status_data
+from jobmailgate.application.catalog import CATALOG
 from jobmailgate.application.writes import load_proposals
 from jobmailgate.domain.errors import ConflictError, UncertainWriteError
 
 MAX_BYTES = 1024 * 1024
+
+
+def status_only(payload: Any) -> bool:
+    return bool(payload.get("job_status") and not payload["cases"])
+
+
+def saved_baseline(row: dict[str, Any]) -> dict[str, Any]:
+    baseline: dict[str, Any] = json.loads(row["relevant"])
+    baseline.pop("status_row", None)
+    return baseline
 
 
 def locate(data: Any, job: Any) -> dict[str, Any]:
@@ -105,7 +117,7 @@ def finish_batch(bid: Any, ids: Any, outcome: Any) -> Any:
     store.audit("batch_write_result", batch_id=bid, proposal_ids=ids, outcome=outcome)
 
 
-def verify_presentation(client: Any, before: Any, plan: Any) -> bool:
+def verify_presentation(client: Any, before: Any, plan: Any, after: Any = None) -> bool:
     originals = {s["properties"]["sheetId"]: sheets.cell_map(s) for s in before["sheets"]}
     capacities = {
         s["properties"]["sheetId"]: s["properties"]["gridProperties"]["rowCount"]
@@ -118,19 +130,23 @@ def verify_presentation(client: Any, before: Any, plan: Any) -> bool:
     ]
     if not writes:
         return True
-    after = sheets.filtered(
-        client,
-        [
-            {
-                "sheetId": w["sheet_id"],
-                "startRowIndex": w["row"],
-                "endRowIndex": w["row"] + 1,
-                "startColumnIndex": w["column"],
-                "endColumnIndex": w["column"] + len(w["values"]),
-            }
-            for w in writes
-        ],
-        sheets.STYLE_FIELDS,
+    after = (
+        after
+        if after is not None
+        else sheets.filtered(
+            client,
+            [
+                {
+                    "sheetId": w["sheet_id"],
+                    "startRowIndex": w["row"],
+                    "endRowIndex": w["row"] + 1,
+                    "startColumnIndex": w["column"],
+                    "endColumnIndex": w["column"] + len(w["values"]),
+                }
+                for w in writes
+            ],
+            sheets.STYLE_FIELDS,
+        )
     )
     current = {s["properties"]["sheetId"]: sheets.cell_map(s) for s in after["sheets"]}
     properties = ("userEnteredFormat", "dataValidation", "note", "textFormatRuns", "chipRuns")
@@ -146,6 +162,17 @@ def verify_presentation(client: Any, before: Any, plan: Any) -> bool:
     return True
 
 
+def matches_write(data: Any, plan: Any) -> bool:
+    target = plan.get("status_target")
+    if target:
+        try:
+            if locate(data, target)["row"] != target["row"]:
+                return False
+        except ValueError:
+            return False
+    return bool(sheets.matches_plan(data, plan))
+
+
 def recover(client: Any) -> Any:
     with store.connection() as con:
         rows = con.execute(
@@ -155,7 +182,7 @@ def recover(client: Any) -> Any:
     for row in rows:
         data = sheets.working_data(client)
         plan = json.loads(row["plan"])
-        if not sheets.matches_plan(data, plan):
+        if not matches_write(data, plan):
             raise UncertainWriteError(
                 "An unresolved batch write needs reconciliation; no further writes were sent. Batch: "
                 + row["id"]
@@ -231,8 +258,11 @@ def commit_chunk(client: Any, before: Any, ids: Any, plan: Any) -> Any:
             finish_batch(bid, ids, "uncertain")
         try:
             with metrics.measure("write_verification"):
-                after = sheets.working_data(client)
-            if not sheets.matches_plan(after, plan):
+                target = plan.get("status_target")
+                after = (
+                    status_data(target["row"], client) if target else sheets.working_data(client)
+                )
+            if not matches_write(after, plan):
                 finish_batch(bid, ids, "uncertain")
                 raise UncertainWriteError(
                     "Batch write is not confirmed; no automatic replay. Batch: " + bid
@@ -241,7 +271,7 @@ def commit_chunk(client: Any, before: Any, ids: Any, plan: Any) -> Any:
             finish_batch(bid, ids, "uncertain")
             raise
         try:
-            preserved = verify_presentation(client, before, plan)
+            preserved = verify_presentation(client, before, plan, after if target else None)
         except Exception:
             finish_batch(bid, ids, "uncertain")
             raise
@@ -267,7 +297,11 @@ def apply_sheets(ids: Any) -> list[dict[str, Any]]:
                 "Resolve the legacy uncertain write before applying a new group."
             )
     records = load_proposals(ids)
-    entries, _ = workbook.refresh()
+    fresh_catalog = CATALOG.get() is None
+    try:
+        entries, _ = workbook.refresh()
+    except ValueError as exc:
+        return [{"proposal_id": pid, "state": "conflict", "error": str(exc)} for pid in ids]
     catalog = {j["id"]: j for j in entries}
     results, eligible, seen = [], [], set()
     for pid, row in zip(ids, records):
@@ -321,14 +355,34 @@ def apply_sheets(ids: Any) -> list[dict[str, Any]]:
     pending = [r for r in eligible if r["version"] == 2]
     while pending:
         try:
-            current = sheets.working_data(client)
+            target = None
+            current = None
+            if fresh_catalog and len(ids) == 1 and len(pending) == 1:
+                row = pending[0]
+                catalog_job = catalog.get(row["job_id"])
+                prior = json.loads(row["relevant"])
+                if (
+                    catalog_job
+                    and status_only(json.loads(row["body"]))
+                    and prior.get("status_row") == catalog_job["row"]
+                ):
+                    try:
+                        narrow = status_data(catalog_job["row"], client)
+                        locate(narrow, catalog_job)
+                    except ValueError:
+                        pass
+                    else:
+                        current = narrow
+                        target = catalog_job
+            if current is None:
+                current = sheets.working_data(client)
             valid = []
             with workbook.catalog_scope(entries):
                 for row in pending[:50]:
                     try:
                         payload = json.loads(row["body"])
                         job = locate(current, catalog[row["job_id"]])
-                        if relevant(current, job, payload) != json.loads(row["relevant"]):
+                        if relevant(current, job, payload) != saved_baseline(row):
                             raise ConflictError(
                                 "Relevant job/application values changed; create a new proposal."
                             )
@@ -341,16 +395,21 @@ def apply_sheets(ids: Any) -> list[dict[str, Any]]:
             pending = pending[50:]
             if not valid:
                 continue
-            sheets.target_presentation(current, [(j, p) for _, j, p in valid], client)
+            if target is None:
+                sheets.target_presentation(current, [(j, p) for _, j, p in valid], client)
             working = copy.deepcopy(current)
             plans: list[dict[str, Any]] = []
             selected: list[str] = []
             for index, (row, job, payload) in enumerate(valid):
                 try:
-                    if relevant(current, job, payload) != json.loads(row["relevant"]):
+                    if relevant(current, job, payload) != saved_baseline(row):
                         raise ConflictError("Relevant values changed while reading target cells.")
                     with metrics.measure("prepare"):
-                        plan = sheets.prepare(working, job, payload)
+                        plan = (
+                            sheets.prepare(working, job, payload, status_cell_only=True)
+                            if target is not None
+                            else sheets.prepare(working, job, payload)
+                        )
                     if encoded_size(combined(plans + [plan])) > MAX_BYTES:
                         if not plans:
                             results.append(
@@ -373,7 +432,10 @@ def apply_sheets(ids: Any) -> list[dict[str, Any]]:
             if not selected:
                 continue
             try:
-                _, recovered = commit_chunk(client, current, selected, combined(plans))
+                write_plan = combined(plans)
+                if target is not None:
+                    write_plan["status_target"] = target
+                _, recovered = commit_chunk(client, current, selected, write_plan)
                 results.extend(
                     {"proposal_id": pid, "state": "applied", "recovered_after_error": recovered}
                     for pid in selected

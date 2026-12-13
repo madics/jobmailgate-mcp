@@ -4,10 +4,15 @@ import uuid
 from typing import Any
 
 from jobmailgate import config, mail_cache, metrics, proposals, runs, store
-from jobmailgate.adapters import analysis_plan_repository, status_repository
+from jobmailgate.adapters import (
+    administrative_repository,
+    analysis_plan_repository,
+    status_repository,
+)
 from jobmailgate.adapters.backends import backend
 from jobmailgate.application import finalize_analysis
 from jobmailgate.domain.errors import ErrorCode
+from jobmailgate.domain.ports import Baseline
 from jobmailgate.domain.records import ProposalInput, WriteBatchResult, WriteOutcome
 
 
@@ -15,10 +20,14 @@ def create(job_id: str, payload: ProposalInput, run_id: str = "") -> str:
     with runs.scope(run_id, job_id):
         job = proposals.validate(job_id, payload)
         baseline = backend().prepare(job, payload, run_id)
-        pid = uuid.uuid4().hex
-        store.SQLiteRepository(config.STATE).save_proposal(
-            pid, job_id, payload, run_id, baseline, mail_cache.account_key()
-        )
+        return persist_proposal(job_id, payload, run_id, baseline)
+
+
+def persist_proposal(job_id: str, payload: ProposalInput, run_id: str, baseline: Baseline) -> str:
+    pid = uuid.uuid4().hex
+    store.SQLiteRepository(config.STATE).save_proposal(
+        pid, job_id, payload, run_id, baseline, mail_cache.account_key()
+    )
     store.audit(
         "proposal_created",
         job_id=job_id,
@@ -33,10 +42,23 @@ def create(job_id: str, payload: ProposalInput, run_id: str = "") -> str:
 def apply_changes(proposal_ids: list[str]) -> WriteBatchResult:
     runs.identifiers(proposal_ids, "proposal_ids")
     linked = analysis_plan_repository.linked(proposal_ids)
+    administrative = administrative_repository.scopes(proposal_ids)
     outcome: dict[str, WriteOutcome] = {}
     allowed: dict[str, dict[str, Any]] = {}
     pending = []
     for pid in proposal_ids:
+        if pid in administrative:
+            try:
+                with runs.scope(*administrative[pid]):
+                    pass
+            except ValueError:
+                outcome[pid] = {
+                    "proposal_id": pid,
+                    "state": "error",
+                    "error_code": ErrorCode.AUTHORIZATION.value,
+                    "error": "Proposal is outside the current source or Gmail authorization.",
+                }
+                continue
         if pid in linked:
             plan = linked[pid]
             try:

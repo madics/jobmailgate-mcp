@@ -6,7 +6,7 @@
 protocol version is negotiated independently. Use `--api-version v1` for the
 compatibility interface.
 
-V2 has 21 tools. V1 has 14, using `propose_excel_changes` instead of `propose_changes`, JSON strings instead of structured proposal/facts inputs, and `search_all_jobs(run_id=...)` instead of the separate status tool.
+V2 has 22 tools. V1 has 14, using `propose_excel_changes` instead of `propose_changes`, JSON strings instead of structured proposal/facts inputs, and `search_all_jobs(run_id=...)` instead of the separate status tool.
 
 | Tool | Arguments and result |
 | --- | --- |
@@ -14,13 +14,14 @@ V2 has 21 tools. V1 has 14, using `propose_excel_changes` instead of `propose_ch
 | `search_jobs` | `job_ids`: 1–500 unique catalog IDs; `mode`: `updates`, `reconcile`, or `cached`. Returns `run_id`, candidate counts, pending proposals, per-job states/errors and metrics. No bodies. |
 | `search_job` | `job_id`, pagination, `only_unread`, optional `run_id`. Without a run, discovers headers; with a run, pages its saved analysis candidates. |
 | `search_all_jobs` | V2: `mode`, scans the catalog subject to the same 500-job limit. V1 additionally accepts `run_id` to inspect saved state. |
-| `start_search` | V2: optional `job_ids`, `include_statuses`, `exclude_statuses`, `mode`, `since` and `scan`. Saves the selection, starts background discovery and returns `run_id` and scope counts. |
+| `start_search` | V2: select by IDs or status and start background discovery. Accepts `mode`, `scan`, `since`, `allow_full_scan`, `seed_checkpoint`, `backfill_history` and `preview`. |
 | `resume_search` | V2: `run_id`, optional `retry_failed`. Continues interrupted discovery with its saved selection and search parameters. |
 | `get_run_status` | V2: `run_id`, optional `include_results`. Shows background discovery progress. Set `include_results=true` for per-job results. Synchronous runs include per-job results by default. |
-| `get_workspace_status` | V2: local source, checkpoint coverage, analysis, confirmed writes and active or interrupted discovery run IDs. |
+| `get_workspace_status` | V2: summary of local coverage, analysis, writes and recent runs. With `view="details"`, page `unfinished_offset` and `gap_offset` independently. |
 | `get_diagnostics` | V2: `trace_id` for timing, tool JSON bytes and token estimates from the local audit. |
-| `get_review_batch` | V2: `run_id`, optional `cursor` and `limit` (default 50, maximum 100). Saved headers and concise application context. |
+| `get_review_batch` | V2: `run_id`, `cursor`, `limit`, `candidate_scope="all\|new\|window_unfinished"`, `received_after`, `view="compact\|detailed"`. |
 | `prepare_analysis_batch` | V2: `run_id` and up to 20 `items`, one per job and at most 1 MiB. Returns individual preparation outcomes and proposal IDs. |
+| `propose_changes_batch` | V2: `run_id` and up to 20 administrative status decisions. Each item takes `request_id`, `job_id`, `expected_status`, `target_status` and `note`. |
 | `list_header_candidates` | `job_id`, pagination, `only_unread`, optional `run_id`; previously discovered headers only. |
 | `read_candidate_messages` | `job_id`, 1–50 `message_ids`, `view=clean|full`, optional `run_id`, `cache_only`. Returns authorized message contents and metadata. |
 | `assign_candidate_messages` | `job_id`, message IDs, existing `case_id` or new `label`; optional `source_job_id`, `reassign`, `run_id`. Returns application ID and assigned messages. |
@@ -50,10 +51,17 @@ If the search was interrupted, call `resume_search` with the same ID. Set
 failures. Resolve retries before paging the review batch, or restart review
 from its first page after a retry.
 
-For routine updates, omit `since` and let `scan="auto"` use each job's own
-checkpoint. An analysis completion time or a workspace-wide last search time
-cannot establish coverage for all selected jobs. Use `since` when the user
-specifies a cutoff. That explicit window does not advance automatic checkpoints.
+For routine updates, use `allow_full_scan=false` and omit `since`. Jobs without
+a matching automatic checkpoint are skipped and listed as gaps. A workspace-wide
+timestamp cannot establish coverage for each job. Use `preview=true` to inspect
+the planned scope when needed. The preview returns counts without starting a run.
+
+Use `since` when the user specifies a cutoff. Add `seed_checkpoint=true` to seed
+missing checkpoints from that cutoff. The earlier history is recorded as a gap
+when it is within the configured discovery period. To fill it, pass the affected
+`job_ids` with `backfill_history=true`. Repeat the same run after interruption.
+A completed bounded backfill leaves the newer checkpoint intact.
+Treat skipped jobs as unverified coverage when reporting outcomes.
 
 V2 search tools accept `scan="auto"` (default), `scan="full"` and an optional
 `since` timestamp with UTC offset. Auto starts with a full scoped baseline and
@@ -79,14 +87,19 @@ timing and payload estimates for a compact call.
 ## Batch review workflow
 
 1. Run `start_search` with the selected jobs or status filters and check
-   `get_run_status` for completion. Then page `get_review_batch` using its
+   `get_run_status` for completion. Then page `get_review_batch` with
+   `candidate_scope="window_unfinished"`, `view="compact"` and
    `next_cursor`. Use `read_candidate_messages` for relevant bodies and
    `read_application_history` when you need complete saved application rows.
+   `received_after` is an optional exclusive UTC-offset timestamp. It also
+   supplies a boundary when consulting old runs that lack stored review windows.
 2. Send `prepare_analysis_batch` with a stable `request_id` per decision, the
    selected `message_ids`, `assignments`, `facts` and optional `changes`.
-3. Call `apply_changes` with the returned proposal IDs. A completed no-change
-   item has no proposal. Confirmed proposals verify their saved facts and
-   advance analysis automatically.
+3. Send user-requested administrative decisions with `propose_changes_batch`.
+   Call `apply_changes` once with the successful proposal IDs from both tools.
+   Confirmed evidence proposals verify their saved facts and advance analysis
+   automatically. Report applied, conflicted or uncertain writes, then stop. A
+   job with no unresolved evidence in the requested window needs no closing call.
 
 An assignment takes an existing `case_id`, or a new `case_key` and `label`.
 For a new application use that same key as the case `id` in both `facts` and

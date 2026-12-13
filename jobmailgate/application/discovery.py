@@ -6,7 +6,7 @@ import logging
 import uuid
 from contextlib import contextmanager
 from datetime import date, datetime, time, timedelta, timezone
-from typing import Any, Callable, Iterator, ParamSpec, TypeVar, cast
+from typing import Any, Callable, Iterator, NamedTuple, ParamSpec, TypeVar, cast
 
 from filelock import FileLock
 
@@ -66,7 +66,53 @@ def automatic_boundary(key: ScanKey, mode: str, scan: str) -> int | None:
     if checkpoint is None:
         return None
     started = datetime.fromisoformat(str(checkpoint["scan_started_at"]))
-    return int((started.astimezone(timezone.utc) - OVERLAP).timestamp() * 1000)
+    boundary = int((started.astimezone(timezone.utc) - OVERLAP).timestamp() * 1000)
+    _, floor = scans.history_gap(key)
+    return max(boundary, floor) if floor is not None else boundary
+
+
+class SelectedWindow(NamedTuple):
+    kind: str
+    since_ms: int | None
+    before_ms: int | None = None
+    reason: str | None = None
+
+
+def configured_boundary() -> int | None:
+    if not config.START_DATE:
+        return None
+    return since_millis(
+        datetime.combine(date.fromisoformat(config.START_DATE), time.min, timezone.utc).isoformat()
+    )
+
+
+def resolve_window(key: ScanKey, mode: str, plan: SearchPlan) -> SelectedWindow:
+    if mode == "cached":
+        return SelectedWindow("cached", since_millis(plan.since))
+    if plan.backfill_history:
+        has_gap, before = scans.history_gap(key)
+        if not has_gap and scans.checkpoint(key) is not None:
+            return SelectedWindow("skipped", None, reason="no_history_gap")
+        return SelectedWindow("backfill", configured_boundary(), before)
+    if plan.since:
+        return SelectedWindow("explicit", since_millis(plan.since))
+    boundary = automatic_boundary(key, mode, plan.scan)
+    if boundary is not None:
+        return SelectedWindow("incremental", boundary)
+    reason = (
+        "full_requested"
+        if plan.scan == "full" or mode == "reconcile"
+        else "missing_matching_checkpoint"
+    )
+    if not plan.allow_full_scan:
+        return SelectedWindow("skipped", None, reason=reason)
+    return SelectedWindow("full", configured_boundary(), reason=reason)
+
+
+def _timestamp(milliseconds: int | None) -> str | None:
+    if milliseconds is None:
+        return None
+    return datetime.fromtimestamp(milliseconds / 1000, timezone.utc).isoformat()
 
 
 def identifiers(values: object, label: str) -> None:
@@ -146,12 +192,15 @@ def status(run_id: str, *, include_results: bool | None = True) -> DiscoveryResu
             from jobmailgate.application.search_worker import observed_state
 
             failed = [job["job_id"] for job in jobs if job["state"] == "error"]
+            skipped = [job["job_id"] for job in jobs if job["state"] == "skipped"]
             remaining = sum(job["discovery_result"] is None for job in jobs)
             saved["search_progress"] = {
                 "state": observed_state(run_id, work["state"]),
                 "total": len(jobs),
-                "succeeded": len(jobs) - remaining - len(failed),
+                "succeeded": len(jobs) - remaining - len(failed) - len(skipped),
                 "failed": len(failed),
+                "skipped": len(skipped),
+                "skipped_job_ids": skipped,
                 "remaining": remaining,
                 "failed_job_ids": failed,
             }
@@ -208,8 +257,24 @@ def stage_search(
     mode: str = "updates",
     since: str = "",
     scan: str = "auto",
+    *,
+    preview: bool = False,
+    allow_full_scan: bool = True,
+    seed_checkpoint: bool = False,
+    backfill_history: bool = False,
 ) -> dict[str, Any]:
-    validate_window(mode, since, scan)
+    cutoff = validate_window(mode, since, scan)
+    if backfill_history and not allow_full_scan:
+        raise ValueError("Request history backfill separately from strict updates.")
+    if seed_checkpoint and (
+        cutoff is None or mode != "updates" or cutoff > (since_millis(store.now()) or 0)
+    ):
+        raise ValueError("seed_checkpoint requires a past or current since in updates mode.")
+    if backfill_history and (not job_ids or since or scan != "auto" or mode != "updates"):
+        raise ValueError("backfill_history requires job_ids and the default scan and mode.")
+    plan = SearchPlan(
+        since, scan, config.START_DATE, allow_full_scan, seed_checkpoint, backfill_history
+    )
     if job_ids is not None:
         identifiers(job_ids, "job_ids")
     for statuses in (include_statuses, exclude_statuses):
@@ -234,6 +299,26 @@ def stage_search(
     ]
     if len(selected) > 500:
         raise ValueError("Select at most 500 jobs per run with job IDs or status filters.")
+    counts: dict[str, Any] = {
+        "catalog_count": len(entries),
+        "selected_count": len(selected),
+        "excluded_count": len(entries) - len(selected),
+    }
+    if preview:
+        scope = set(selected)
+        windows: dict[str, int] = {}
+        reasons: dict[str, int] = {}
+        for row in entries:
+            if row["id"] not in scope:
+                continue
+            try:
+                window = resolve_window(scan_key(row), mode, plan)
+            except ValueError:
+                window = SelectedWindow("error", None, reason="invalid_search_definition")
+            windows[window.kind] = windows.get(window.kind, 0) + 1
+            if window.reason:
+                reasons[window.reason] = reasons.get(window.reason, 0) + 1
+        return {**counts, "state": "preview", "windows": windows, "reasons": reasons}
     run_id = uuid.uuid4().hex
     repository.start_run(
         run_id,
@@ -243,14 +328,12 @@ def stage_search(
         mail_cache.account_key(),
         selected,
         application().settings.ambiguous_rejection_policy,
-        plan=SearchPlan(since, scan, config.START_DATE),
+        plan=plan,
     )
     return {
         "run_id": run_id,
         "state": "queued" if selected else "completed",
-        "catalog_count": len(entries),
-        "selected_count": len(selected),
-        "excluded_count": len(entries) - len(selected),
+        **counts,
     }
 
 
@@ -290,15 +373,16 @@ def execute_search(
     *,
     durable: bool = False,
     account: str | None = None,
+    plan: SearchPlan | None = None,
 ) -> DiscoveryResult:
-    lower_bound = since_millis(since)
+    plan = plan or SearchPlan(since, scan, config.START_DATE)
     by_id = {job["id"]: job for job in entries}
     results: list[RunJobResult] = []
-    session = (
+    session: dict[str, Any] | None = (
         None
         if mode == "cached" or not job_ids
         else {
-            "users": gmail.service().users(),
+            "users": None,
             "queries": {},
             "threads": {},
             "cache_since": None,
@@ -318,20 +402,22 @@ def execute_search(
                     json.dumps([key.source_id, key.account, key.job_id]).encode()
                 ).hexdigest()[:32]
                 with FileLock(str(config.STATE / ("scan-" + lock_name + ".lock")), timeout=30):
+                    window = resolve_window(key, mode, plan)
+                    if window.kind == "skipped":
+                        skipped: RunJobResult = {
+                            "job_id": jid,
+                            "state": "skipped",
+                            "skip_reason": window.reason or "missing_matching_checkpoint",
+                        }
+                        with atomic_write():
+                            if window.reason == "missing_matching_checkpoint":
+                                scans.record_gap(key)
+                            repository.save_job_result(run_id, jid, skipped)
+                        results.append(skipped)
+                        continue
                     known = scans.candidate_ids(key, require_header=True)
                     found: dict[str, Any]
-                    effective = lower_bound
-                    if mode != "cached" and not since:
-                        effective = automatic_boundary(key, mode, scan)
-                    effective_since = (
-                        datetime.fromtimestamp(effective / 1000, timezone.utc).isoformat()
-                        if effective is not None
-                        else datetime.combine(
-                            date.fromisoformat(config.START_DATE), time.min, timezone.utc
-                        ).isoformat()
-                        if config.START_DATE and mode != "cached"
-                        else None
-                    )
+                    effective_since = _timestamp(window.since_ms)
                     started_at = store.now()
                     if mode == "cached":
                         # Previously scoped candidates only; never create a Gmail client.
@@ -339,6 +425,8 @@ def execute_search(
                         allowed = known
                     else:
                         assert session is not None
+                        if session["users"] is None:
+                            session["users"] = gmail.service().users()
                         start = datetime.fromisoformat(started_at)
                         cache_since = session["cache_since"]
                         # A shared response older than the next run's overlap
@@ -348,7 +436,12 @@ def execute_search(
                             session["threads"].clear()
                             session["cache_since"] = start
                         found = agent_flow.search(
-                            jid, limit=100, _session=session, since_ms=effective, scope=key
+                            jid,
+                            limit=100,
+                            _session=session,
+                            since_ms=window.since_ms,
+                            scope=key,
+                            before_ms=window.before_ms,
                         )
                         current = set(found["discovered_ids"])
                         allowed = current | known
@@ -361,28 +454,40 @@ def execute_search(
                             mode,
                             key.account,
                             analysis.VERSION,
-                            lower_bound if since else None,
+                            window.since_ms if since or plan.backfill_history else None,
                             allowed,
                             key,
+                            before_ms=window.before_ms,
                         )
-                        if mode != "cached" and not since:
+                        seed = plan.seed_checkpoint and scans.checkpoint(key) is None
+                        if (mode != "cached" and not since and window.before_ms is None) or seed:
                             scans.save_success(
                                 key,
                                 scan_started_at=started_at,
                                 lower_bound=effective_since,
                                 candidate_ids=current,
                             )
+                        if seed and window.since_ms is not None:
+                            floor = configured_boundary()
+                            if floor is None or floor < window.since_ms:
+                                scans.record_gap(key, window.since_ms)
+                            else:
+                                scans.clear_gap(key)
+                        if window.kind in {"full", "backfill"}:
+                            scans.clear_gap(key)
+                        repository.save_review_scope(
+                            run_id,
+                            jid,
+                            window.since_ms,
+                            window.before_ms,
+                            set(ids) & (current - known) if mode != "cached" else set(),
+                        )
                         summary: RunJobResult = {
                             "job_id": jid,
                             "scan_window": {
-                                "kind": "cached"
-                                if mode == "cached"
-                                else "explicit"
-                                if since
-                                else "incremental"
-                                if effective is not None
-                                else "full",
+                                "kind": window.kind,
                                 "since": effective_since,
+                                "before": _timestamp(window.before_ms),
                                 "started_at": started_at,
                                 "completed_at": store.now(),
                             },

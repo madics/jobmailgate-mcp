@@ -50,6 +50,9 @@ class SearchPlan:
     since: str
     scan: str
     start_date: str
+    allow_full_scan: bool = True
+    seed_checkpoint: bool = False
+    backfill_history: bool = False
 
 
 class CatalogRow(TypedDict):
@@ -129,6 +132,7 @@ class ScanWindow(TypedDict):
     since: str | None
     started_at: str
     completed_at: str
+    before: NotRequired[str | None]
 
 
 class RunJobResult(TypedDict):
@@ -141,6 +145,7 @@ class RunJobResult(TypedDict):
     analysis_candidates: NotRequired[int]
     pending_proposal_ids: NotRequired[list[str]]
     error: NotRequired[str]
+    skip_reason: NotRequired[str]
 
 
 class DiscoveryResult(TypedDict):

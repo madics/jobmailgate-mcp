@@ -77,6 +77,13 @@ class DiscoveryRepository:
                         len(entries),
                         len(job_ids),
                         plan.start_date,
+                        json.dumps(
+                            {
+                                "allow_full_scan": plan.allow_full_scan,
+                                "seed_checkpoint": plan.seed_checkpoint,
+                                "backfill_history": plan.backfill_history,
+                            }
+                        ),
                     ),
                 )
 
@@ -100,6 +107,8 @@ class DiscoveryRepository:
     def save_job_result(self, run_id: str, job_id: str, result: RunJobResult) -> None:
         with store.connection(write=True) as con:
             con.execute(sql.DISCOVERY_WORK_JOB_RESULT, (json.dumps(result), run_id, job_id))
+            if result["state"] == "skipped":
+                con.execute(sql.DISCOVERY_JOB_SKIP, (run_id, job_id))
 
     def active_work(self, source_id: str, account: str) -> list[dict[str, Any]]:
         with store.connection() as con:
@@ -122,6 +131,7 @@ class DiscoveryRepository:
         since_ms: int | None = None,
         allowed_ids: set[str] | None = None,
         scope: ScanKey | None = None,
+        before_ms: int | None = None,
     ) -> tuple[list[str], list[str]]:
         with store.connection(write=True) as con:
             if scope is None:
@@ -145,7 +155,7 @@ class DiscoveryRepository:
             ids = [r["message_id"] for r in rows]
             if allowed_ids is not None:
                 ids = [mid for mid in ids if mid in allowed_ids]
-            if since_ms is not None:
+            if since_ms is not None or before_ms is not None:
                 timestamps = (
                     {r["message_id"]: r["timestamp"] for r in rows}
                     if scope is not None
@@ -158,7 +168,11 @@ class DiscoveryRepository:
                     }
                 )
                 ids = [
-                    mid for mid in ids if timestamps.get(mid) and int(timestamps[mid]) >= since_ms
+                    mid
+                    for mid in ids
+                    if timestamps.get(mid)
+                    and (since_ms is None or int(timestamps[mid]) >= since_ms)
+                    and (before_ms is None or int(timestamps[mid]) < before_ms)
                 ]
             if mode == "reconcile":
                 con.executemany(
@@ -171,6 +185,25 @@ class DiscoveryRepository:
     def save_error(self, run_id: str, job_id: str, message: str) -> None:
         with store.connection(write=True) as con:
             con.execute(sql.DISCOVERY_SEARCH_JOBS_UPDATE_2, (message, run_id, job_id))
+
+    def save_review_scope(
+        self,
+        run_id: str,
+        job_id: str,
+        since_ms: int | None,
+        before_ms: int | None,
+        new_ids: set[str],
+    ) -> None:
+        with store.connection(write=True) as con:
+            con.execute(
+                sql.DISCOVERY_REVIEW_SCOPE,
+                (
+                    json.dumps({"since_ms": since_ms, "before_ms": before_ms}),
+                    json.dumps(sorted(new_ids)),
+                    run_id,
+                    job_id,
+                ),
+            )
 
     def unique_count(self, run_id: str) -> int:
         with store.connection() as con:
