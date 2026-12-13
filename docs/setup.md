@@ -100,7 +100,7 @@ serve
 v2
 ```
 
-Use the executable's full path if the client does not inherit your terminal PATH. A checkout can instead use `uv` with the argument list shown in the README. Restart the MCP connection after changing the executable, arguments or API version. JobMailGate API v2 exposes 21 tools and v1 exposes 14.
+Use the executable's full path if the client does not inherit your terminal PATH. A checkout can instead use `uv` with the argument list shown in the README. Restart the MCP connection after changing the executable, arguments or API version. JobMailGate API v2 exposes 22 tools and v1 exposes 14.
 
 If you use Codex, register these executable/argument values through its MCP configuration. Project-scoped registration limits availability to that project; client tool-approval settings are separate from server-side validation.
 

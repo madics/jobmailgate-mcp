@@ -264,6 +264,8 @@ def stage_search(
     backfill_history: bool = False,
 ) -> dict[str, Any]:
     cutoff = validate_window(mode, since, scan)
+    if backfill_history and not allow_full_scan:
+        raise ValueError("Request history backfill separately from strict updates.")
     if seed_checkpoint and (
         cutoff is None or mode != "updates" or cutoff > (since_millis(store.now()) or 0)
     ):

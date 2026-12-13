@@ -125,7 +125,7 @@ Read [migration and recovery](docs/migration.md) before upgrading a live install
 
 Replace `Example job title` with a title in your catalog. If more than one job matches, identify the intended listing by company before searching.
 
-The first automatic search establishes a baseline for that job. Later searches use the checkpoint to look for new messages and include previously discovered candidates with unfinished analysis.
+Routine updates use each job's saved checkpoint. They skip jobs without a checkpoint and record them for a later history search. To start from a date you choose, pass `since` with `seed_checkpoint=true`.
 
 Validated writes apply without a second confirmation dialog. The optional local review UI is available for inspection and manual corrections.
 
@@ -136,9 +136,9 @@ Validated writes apply without a second confirmation dialog. The optional local 
 list_jobs -> start_search -> get_run_status -> get_review_batch
 ```
 
-Pass the job ID from `list_jobs` to `start_search`. For a group, pass exact `include_statuses` or `exclude_statuses` when the request limits which jobs to check. The server applies these filters before it contacts Gmail. Keep the returned `run_id` and use `get_run_status` to see when discovery completes.
+Pass the job ID from `list_jobs` to `start_search`. For a group, pass the requested `include_statuses` or `exclude_statuses` directly. For new mail, set `allow_full_scan=false`. Keep the returned `run_id` and use `get_run_status` to see when discovery completes.
 
-Page `get_review_batch` with its `next_cursor`. If discovery succeeds and there are no candidates to process, stop. Otherwise, use `read_candidate_messages` for relevant bodies and submit decisions with `prepare_analysis_batch`. Preparation saves work locally. Call `apply_changes` for proposal IDs returned by successful preparation. Report confirmed writes from the individual apply results and identify any unfinished work.
+Page `get_review_batch` with `candidate_scope="window_unfinished"`, `view="compact"` and its `next_cursor`. Read relevant bodies and prepare decisions with `prepare_analysis_batch`. Use `propose_changes_batch` for administrative status changes the user requested. Submit the proposal IDs together to `apply_changes`. Report the individual write outcomes and any skipped history, then end the update.
 
 For recovery without Gmail calls, use `search_jobs(mode="cached")` and `read_candidate_messages(cache_only=true)`. Missing cached bodies fail explicitly.
 

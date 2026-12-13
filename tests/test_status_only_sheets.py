@@ -5,7 +5,9 @@ from unittest.mock import patch
 from helpers.sheets import SheetsFixture, cell
 
 from jobmailgate import sheets
+from jobmailgate.adapters import sheets_writer
 from jobmailgate.application import writes
+from jobmailgate.application.proposals import CASE_HEADERS
 
 
 class TargetedSheetsStatus(SheetsFixture, unittest.TestCase):
@@ -73,3 +75,33 @@ class TargetedSheetsStatus(SheetsFixture, unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unresolved batch"):
             writes.apply_changes([pid])
         self.assertEqual(len(self.api.batches), 1)
+
+    def test_targeted_update_transfers_less_data_with_managed_history(self):
+        self.api.data["sheets"].append(
+            {
+                "properties": {
+                    "sheetId": 8,
+                    "title": "Prijave",
+                    "gridProperties": {"rowCount": 100, "columnCount": 8},
+                },
+                "data": [
+                    {
+                        "rowData": [{"values": [cell(value) for value in CASE_HEADERS]}]
+                        + [
+                            {"values": [cell(f"case-{i}"), *[cell("") for _ in range(7)]]}
+                            for i in range(80)
+                        ]
+                    }
+                ],
+            }
+        )
+        original = deepcopy(self.api.data)
+        with patch.object(sheets_writer, "status_only", return_value=False):
+            wide = writes.apply_changes([self.prepare_status()])
+        self.api.data = original
+        narrow = writes.apply_changes([self.prepare_status()])
+        for response in (wide, narrow):
+            self.assertEqual(response["results"][0]["state"], "applied", response)
+            self.assertEqual(response["metrics"]["sheets_write_requests"], 1)
+        for metric in ("sheets_read_requests", "decoded_response_bytes"):
+            self.assertLess(narrow["metrics"][metric], wide["metrics"][metric])
