@@ -169,6 +169,31 @@ def working_data(client: Any = None) -> dict[str, Any]:
     return dict(data)
 
 
+def status_data(row: int, client: Any = None) -> dict[str, Any]:
+    """Read the pinned catalog header and the A:D cells of one physical row."""
+    sheet_id = binding()["sheet_id"]
+    return filtered(
+        client or service(),
+        [
+            {
+                "sheetId": sheet_id,
+                "startRowIndex": 0,
+                "endRowIndex": 1,
+                "startColumnIndex": 0,
+                "endColumnIndex": 4,
+            },
+            {
+                "sheetId": sheet_id,
+                "startRowIndex": row - 1,
+                "endRowIndex": row,
+                "startColumnIndex": 0,
+                "endColumnIndex": 4,
+            },
+        ],
+        STYLE_FIELDS,
+    )
+
+
 def target_presentation(data: Any, jobs_payloads: Any, client: Any = None) -> Any:
     """Read presentation only for cells to be written and main-sheet style templates."""
     main = main_sheet(data)
@@ -436,7 +461,7 @@ def entered(text: Any) -> Any:
     return {} if text is None or text == "" else {"stringValue": str(text)}
 
 
-def prepare(data: Any, job: Any, payload: Any) -> Any:
+def prepare(data: Any, job: Any, payload: Any, *, status_cell_only: bool = False) -> Any:
     """Build one atomic batch: values only on existing sheets; style only new sheets."""
     from jobmailgate.proposals import CASE_HEADERS, STAGE_HEADERS
 
@@ -576,6 +601,8 @@ def prepare(data: Any, job: Any, payload: Any) -> Any:
 
     if payload.get("job_status"):
         write(main, job["row"] - 1, 3, [payload["job_status"]])
+    if status_cell_only and not payload["cases"]:
+        return {"requests": requests, "writes": writes, "additions": additions}
     desired: dict[str, dict[str, Any]] = {"Prijave": {}}
     for item in payload["cases"]:
         cid = item["id"]

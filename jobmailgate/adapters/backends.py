@@ -3,6 +3,7 @@
 from typing import Any, cast
 
 from jobmailgate import config
+from jobmailgate.adapters.sheets import status_data
 from jobmailgate.domain.ports import Baseline, TableBackend
 from jobmailgate.domain.records import (
     ActiveCatalogRow,
@@ -37,6 +38,26 @@ class SheetsBackend:
         from . import sheets_writer
 
         client = sheets.service()
+        if sheets_writer.status_only(proposal):
+            from jobmailgate.application.catalog import CATALOG
+            from jobmailgate.application.discovery import repository
+
+            if not run_id or repository.document(run_id) is None:
+                try:
+                    # Standalone creation has just read a fresh unique catalog.
+                    # A run-scoped job may come from an earlier catalog snapshot.
+                    if run_id or CATALOG.get() is not None:
+                        located = sheets_writer.locate(sheets.catalog_data(client), job)
+                        if located["row"] != job["row"]:
+                            raise ValueError("Status target moved.")
+                    target = status_data(job["row"], client)
+                    current = cast(ActiveCatalogRow, sheets_writer.locate(target, job))
+                except ValueError:
+                    pass
+                else:
+                    baseline = self.relevant(current, proposal, target)
+                    sheets.prepare(target, current, proposal, status_cell_only=True)
+                    return {**baseline, "status_row": current["row"]}
         data = runs.document(run_id, client) if run_id else sheets.working_data(client)
         job = cast(ActiveCatalogRow, sheets_writer.locate(data, job))
         baseline = self.relevant(job, proposal, data)
@@ -54,7 +75,7 @@ class SheetsBackend:
         current = cast(ActiveCatalogRow, sheets_writer.locate(document, job))
         baseline = self.relevant(current, proposal, document)
         sheets.prepare(document, current, proposal)
-        return current["status"], baseline
+        return current["status"], {**baseline, "status_row": current["row"]}
 
     def locate(self, document: Document, job: Document) -> Document:
         from . import sheets_writer
