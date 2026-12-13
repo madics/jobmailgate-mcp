@@ -1,7 +1,7 @@
 """Scoped local MCP server with validated, journaled writes and optional review UI."""
 
 import json
-from typing import Annotated, Any, cast
+from typing import Annotated, Any, Literal, cast
 
 from pydantic import Field
 
@@ -495,15 +495,30 @@ def create_server(api_version: str = "v2") -> Any:
         return prepare_batch(run_id, items)
 
     @typed_tool(server, "get_review_batch", ReviewBatch)
-    def get_review_batch(run_id: str, cursor: str = "", limit: int = 50) -> dict[str, Any]:
+    def get_review_batch(
+        run_id: str,
+        cursor: str = "",
+        limit: int = 50,
+        candidate_scope: Literal["all", "new", "window_unfinished"] = "all",
+        received_after: str = "",
+        view: Literal["compact", "detailed"] = "detailed",
+    ) -> dict[str, Any]:
         """Page saved candidate headers and case context. Continue with next_cursor.
 
-        Use read_candidate_messages for relevant bodies and read_application_history
+        For routine updates use window_unfinished and compact. Use read_candidate_messages
+        for relevant bodies and read_application_history
         for detailed case history.
         """
         from jobmailgate.application.batch_review import review_batch
 
-        return review_batch(run_id, cursor, limit)
+        return review_batch(
+            run_id,
+            cursor,
+            limit,
+            candidate_scope=candidate_scope,
+            received_after=received_after,
+            view=view,
+        )
 
     @typed_tool(server, "get_diagnostics", Diagnostics)
     def get_diagnostics(trace_id: str) -> dict[str, Any]:
@@ -513,11 +528,18 @@ def create_server(api_version: str = "v2") -> Any:
         return lookup(trace_id)
 
     @typed_tool(server, "get_workspace_status", WorkspaceStatus)
-    def get_workspace_status() -> dict[str, Any]:
+    def get_workspace_status(
+        view: Literal["summary", "details"] = "summary",
+        unfinished_offset: Annotated[int, Field(ge=0)] = 0,
+        gap_offset: Annotated[int, Field(ge=0)] = 0,
+        limit: int = 50,
+    ) -> dict[str, Any]:
         """Read local discovery, analysis and confirmed-write coverage without network calls."""
         from jobmailgate.application.workspace_status import status
 
-        return status()
+        return status(
+            view=view, unfinished_offset=unfinished_offset, gap_offset=gap_offset, limit=limit
+        )
 
     @typed_tool(server, "apply_changes", Applied)
     def apply_group(proposal_ids: list[str]) -> dict[str, Any]:

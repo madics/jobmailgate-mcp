@@ -1,12 +1,12 @@
 # Development checkpoint
 
 - Roadmap version: 2
-- Completed through: C26
-- Active step: C27
+- Completed through: C27
+- Active step: C28
 - Status: in progress
 - Starting revision: 0db3c11
 - Branch: feat/mcp-workflow-improvements
-- Next action: Add the date-filtered compact review and workspace pagination.
-- Implemented: Strict windows, preflight counts, and durable history gaps.
-- Validation: Strict preview and skip without Gmail, explicit seed, bounded backfill and legacy explicit behavior passed. Full gate passed with 203 tests and 86% coverage.
+- Next action: Add batch administrative proposal preparation.
+- Implemented: Persisted review windows and first-seen IDs, server-side unresolved filtering, compact headers and summary workspace counts.
+- Validation: Full gate passed with 204 tests and 86% coverage, including compact, carried and date-filtered review.
 - Blockers: none.

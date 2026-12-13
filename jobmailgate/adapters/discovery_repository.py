@@ -186,6 +186,25 @@ class DiscoveryRepository:
         with store.connection(write=True) as con:
             con.execute(sql.DISCOVERY_SEARCH_JOBS_UPDATE_2, (message, run_id, job_id))
 
+    def save_review_scope(
+        self,
+        run_id: str,
+        job_id: str,
+        since_ms: int | None,
+        before_ms: int | None,
+        new_ids: set[str],
+    ) -> None:
+        with store.connection(write=True) as con:
+            con.execute(
+                sql.DISCOVERY_REVIEW_SCOPE,
+                (
+                    json.dumps({"since_ms": since_ms, "before_ms": before_ms}),
+                    json.dumps(sorted(new_ids)),
+                    run_id,
+                    job_id,
+                ),
+            )
+
     def unique_count(self, run_id: str) -> int:
         with store.connection() as con:
             return int(con.execute(sql.DISCOVERY_SEARCH_JOBS_SELECT_4, (run_id,)).fetchone()["n"])

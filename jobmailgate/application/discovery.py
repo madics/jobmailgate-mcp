@@ -473,6 +473,13 @@ def execute_search(
                                 scans.clear_gap(key)
                         if window.kind in {"full", "backfill"}:
                             scans.clear_gap(key)
+                        repository.save_review_scope(
+                            run_id,
+                            jid,
+                            window.since_ms,
+                            window.before_ms,
+                            set(ids) & (current - known) if mode != "cached" else set(),
+                        )
                         summary: RunJobResult = {
                             "job_id": jid,
                             "scan_window": {

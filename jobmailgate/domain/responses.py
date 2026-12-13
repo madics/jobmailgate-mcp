@@ -118,6 +118,12 @@ class WorkspaceStatus(ToolResult):
     pending_proposal_ids: list[str]
     active_search_runs: list[dict[str, str]]
     latest_search_run: dict[str, str] | None
+    unfinished_run_count: int
+    history_gap_count: int
+    history_gaps: list[dict[str, Any]]
+    pending_proposal_count: int
+    unfinished_next_offset: int | None
+    gap_next_offset: int | None
 
 
 class SearchStarted(ToolResult):

@@ -106,6 +106,9 @@ DISCOVERY_WORK_SELECT = "SELECT * FROM discovery_work WHERE run_id=?"
 DISCOVERY_WORK_STATE = "UPDATE discovery_work SET state=? WHERE run_id=?"
 DISCOVERY_WORK_JOB_RESULT = "UPDATE run_jobs SET discovery_result=? WHERE run_id=? AND job_id=?"
 DISCOVERY_JOB_SKIP = "UPDATE run_jobs SET state='skipped' WHERE run_id=? AND job_id=?"
+DISCOVERY_REVIEW_SCOPE = (
+    "UPDATE run_jobs SET review_window=?,new_message_ids=? WHERE run_id=? AND job_id=?"
+)
 DISCOVERY_WORK_RESET_FAILED = "UPDATE run_jobs SET state='pending',error=NULL,discovery_result=NULL WHERE run_id=? AND state='error'"
 DISCOVERY_WORK_ACTIVE = (
     "SELECT w.run_id,w.state FROM discovery_work w JOIN operation_runs r ON r.id=w.run_id "
