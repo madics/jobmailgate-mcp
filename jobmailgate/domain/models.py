@@ -22,6 +22,7 @@ class RunState(StrEnum):
     COMPLETED = "completed"
     NEEDS_ATTENTION = "needs_attention"
     ERROR = "error"
+    SKIPPED = "skipped"
 
 
 class WriteState(StrEnum):
@@ -129,10 +130,11 @@ class AnalysisFacts(Model):
 
 
 class ScanWindow(Model):
-    kind: Literal["cached", "explicit", "incremental", "full"]
+    kind: Literal["cached", "explicit", "incremental", "full", "backfill"]
     since: str | None
     started_at: str
     completed_at: str
+    before: str | None = None
 
 
 class RunJob(Model):
@@ -145,6 +147,7 @@ class RunJob(Model):
     analysis_candidates: int | None = None
     pending_proposal_ids: list[str] = Field(default_factory=list)
     error: str | None = None
+    skip_reason: str | None = None
 
 
 class TokenUsage(Model):
@@ -178,6 +181,8 @@ class SearchProgress(Model):
     failed: int
     remaining: int
     failed_job_ids: list[Identifier]
+    skipped: int = 0
+    skipped_job_ids: list[Identifier] = Field(default_factory=list)
 
 
 class RunSummary(ToolMetadata):

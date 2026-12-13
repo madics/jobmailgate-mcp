@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS run_documents(run_id TEXT PRIMARY KEY, document_id TE
 CREATE TABLE IF NOT EXISTS write_batches(id TEXT PRIMARY KEY, document_id TEXT NOT NULL, proposal_ids TEXT NOT NULL, before_state TEXT NOT NULL, plan TEXT NOT NULL, outcome TEXT NOT NULL, trace_id TEXT, created_at TEXT NOT NULL);
 """
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 _INITIALIZED: set[Path] = set()
 
 
@@ -132,6 +132,15 @@ def _migration_eight(con: Any) -> None:
     con.execute("ALTER TABLE run_jobs ADD COLUMN discovery_result TEXT")
 
 
+def _migration_nine(con: Any) -> None:
+    con.execute("ALTER TABLE discovery_work ADD COLUMN options TEXT NOT NULL DEFAULT '{}'")
+    con.execute("""CREATE TABLE search_gaps(
+        source_id TEXT NOT NULL, account TEXT NOT NULL, job_id TEXT NOT NULL,
+        query_fingerprint TEXT NOT NULL, before_ms INTEGER,
+        PRIMARY KEY(source_id, account, job_id, query_fingerprint)
+    )""")
+
+
 MIGRATIONS = {
     1: _migration_one,
     2: _migration_two,
@@ -141,6 +150,7 @@ MIGRATIONS = {
     6: _migration_six,
     7: _migration_seven,
     8: _migration_eight,
+    9: _migration_nine,
 }
 
 

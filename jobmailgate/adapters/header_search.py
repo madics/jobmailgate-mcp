@@ -87,7 +87,9 @@ def company_names(job: Any) -> Any:
     return list(dict.fromkeys(result))
 
 
-def queries(job: Any, start_date: str = "", since_ms: int | None = None) -> Any:
+def queries(
+    job: Any, start_date: str = "", since_ms: int | None = None, before_ms: int | None = None
+) -> Any:
     """Build header-scoped Gmail searches from the workbook, never role-only."""
     company = _phrase(job.get("company", ""))
     role = _phrase(job.get("title", ""))
@@ -107,6 +109,8 @@ def queries(job: Any, start_date: str = "", since_ms: int | None = None) -> Any:
     )
     boundary = since_ms if since_ms is not None else initial_ms
     suffix = " after:" + str(gmail_after(boundary)) if boundary is not None else ""
+    if before_ms is not None:
+        suffix += " before:" + str((before_ms + 999) // 1000)
     result = []
     for name in company_names(job):
         if len(role) >= 3:
@@ -150,7 +154,7 @@ def _query_groups(
     buckets: dict[tuple[frozenset[str], str], list[str]] = defaultdict(list)
     groups: list[tuple[str, ...]] = []
     for query in planned:
-        base = re.sub(r" after:-?\d+$", "", query)
+        base = re.sub(r"(?: (?:after|before):-?\d+)+$", "", query)
         audience = audiences.get(base)
         if audience is None:
             groups.append((query,))
@@ -301,9 +305,10 @@ def discover(
     cache_metadata: bool = False,
     since_ms: int | None = None,
     audiences: dict[str, frozenset[str]] | None = None,
+    before_ms: int | None = None,
 ) -> Any:
     """Find candidates using metadata only; callers decide how/when to expose them."""
-    planned = queries(job, start_date, since_ms)
+    planned = queries(job, start_date, since_ms, before_ms)
     known = set()
     local_metadata: dict[str, Any] = {}
     candidates = []
@@ -318,6 +323,10 @@ def discover(
         known.add(raw["id"])
         metrics.add("gmail_headers_considered")
         item = metadata(raw)
+        if before_ms is not None and (
+            not item.get("internal_date") or int(item["internal_date"]) >= before_ms
+        ):
+            return
         if since_ms is not None:
             if not item.get("internal_date") or int(item["internal_date"]) < since_ms:
                 return

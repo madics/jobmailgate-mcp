@@ -1,12 +1,12 @@
 # Development checkpoint
 
 - Roadmap version: 2
-- Completed through: C25
-- Active step: none
-- Status: complete
+- Completed through: C26
+- Active step: C27
+- Status: in progress
 - Starting revision: 0db3c11
 - Branch: feat/mcp-workflow-improvements
-- Next action: Verify CI and merge PR #1.
-- Implemented: Updated the isolated smoke check to expect 21 V2 tools, including start_search and resume_search.
-- Validation: GitHub CI caught the previous V2 count. The corrected smoke check passed on a freshly installed wheel with locked dependencies. Full gate passed with 201 tests and 85% coverage.
+- Next action: Add the date-filtered compact review and workspace pagination.
+- Implemented: Strict windows, preflight counts, and durable history gaps.
+- Validation: Strict preview and skip without Gmail, explicit seed, bounded backfill and legacy explicit behavior passed. Full gate passed with 203 tests and 86% coverage.
 - Blockers: none.

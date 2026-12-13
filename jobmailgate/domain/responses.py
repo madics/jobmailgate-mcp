@@ -121,11 +121,13 @@ class WorkspaceStatus(ToolResult):
 
 
 class SearchStarted(ToolResult):
-    run_id: str
-    state: Literal["queued", "running", "completed", "interrupted"]
+    run_id: str | None = None
+    state: Literal["queued", "running", "completed", "interrupted", "preview"]
     catalog_count: int
     selected_count: int
     excluded_count: int
+    windows: dict[str, int] = Field(default_factory=dict)
+    reasons: dict[str, int] = Field(default_factory=dict)
 
 
 class Diagnostics(ToolResult):

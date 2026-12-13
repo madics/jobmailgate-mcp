@@ -436,15 +436,32 @@ def create_server(api_version: str = "v2") -> Any:
         mode: str = "updates",
         since: str = "",
         scan: str = "auto",
+        preview: bool = False,
+        allow_full_scan: bool = True,
+        seed_checkpoint: bool = False,
+        backfill_history: bool = False,
     ) -> dict[str, Any]:
         """Start discovery in the background and return a run ID. Exact status filters
         apply before searching; exclusion wins and an empty string matches blank status.
-        Poll get_run_status and review only once discovery is completed."""
+        For only updates use allow_full_scan=false. Preview is optional and never calls Gmail.
+        Use seed_checkpoint with an explicit cutoff and backfill_history with selected job IDs.
+        Poll get_run_status and review once discovery is completed."""
         from jobmailgate.application.discovery import stage_search
         from jobmailgate.application.search_worker import schedule
 
-        result = stage_search(job_ids, include_statuses, exclude_statuses, mode, since, scan)
-        if result["selected_count"]:
+        result = stage_search(
+            job_ids,
+            include_statuses,
+            exclude_statuses,
+            mode,
+            since,
+            scan,
+            preview=preview,
+            allow_full_scan=allow_full_scan,
+            seed_checkpoint=seed_checkpoint,
+            backfill_history=backfill_history,
+        )
+        if not preview and result["selected_count"]:
             result["state"] = schedule(result["run_id"])
         return result
 

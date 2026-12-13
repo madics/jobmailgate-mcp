@@ -14,8 +14,36 @@ class ScanKey:
     job_id: str
     query_fingerprint: str
 
+    def values(self) -> tuple[str, str, str, str]:
+        return self.source_id, self.account, self.job_id, self.query_fingerprint
+
 
 class ScanRepository:
+    def history_gap(self, key: ScanKey) -> tuple[bool, int | None]:
+        with store.connection() as con:
+            row = con.execute(
+                "SELECT before_ms FROM search_gaps WHERE source_id=? AND account=? "
+                "AND job_id=? AND query_fingerprint=?",
+                key.values(),
+            ).fetchone()
+            return (True, row[0]) if row is not None else (False, None)
+
+    def record_gap(self, key: ScanKey, before_ms: int | None = None) -> None:
+        with store.connection(write=True) as con:
+            con.execute(
+                "INSERT INTO search_gaps VALUES(?,?,?,?,?) ON CONFLICT DO UPDATE SET "
+                "before_ms=coalesce(excluded.before_ms,search_gaps.before_ms)",
+                (*key.values(), before_ms),
+            )
+
+    def clear_gap(self, key: ScanKey) -> None:
+        with store.connection(write=True) as con:
+            con.execute(
+                "DELETE FROM search_gaps WHERE source_id=? AND account=? AND job_id=? "
+                "AND query_fingerprint=?",
+                key.values(),
+            )
+
     def headers(self, key: ScanKey, only_unread: bool = False) -> list[dict[str, Any]]:
         with store.connection() as con:
             rows = con.execute(
