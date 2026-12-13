@@ -1,12 +1,12 @@
 # Development checkpoint
 
 - Roadmap version: 2
-- Completed through: C27
-- Active step: C28
+- Completed through: C28
+- Active step: C29
 - Status: in progress
 - Starting revision: 0db3c11
 - Branch: feat/mcp-workflow-improvements
-- Next action: Add batch administrative proposal preparation.
-- Implemented: Persisted review windows and first-seen IDs, server-side unresolved filtering, compact headers and summary workspace counts.
-- Validation: Full gate passed with 204 tests and 86% coverage, including compact, carried and date-filtered review.
+- Next action: Add targeted Sheets reads and verification for single-status edits.
+- Implemented: Shared Sheets baseline, per-item outcomes, idempotent retries and run authorization.
+- Validation: Four administrative proposals shared one snapshot and applied in one fake Sheets batch. Full gate passed with 205 tests and 86% coverage.
 - Blockers: none.

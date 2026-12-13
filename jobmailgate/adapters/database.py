@@ -35,7 +35,7 @@ CREATE TABLE IF NOT EXISTS run_documents(run_id TEXT PRIMARY KEY, document_id TE
 CREATE TABLE IF NOT EXISTS write_batches(id TEXT PRIMARY KEY, document_id TEXT NOT NULL, proposal_ids TEXT NOT NULL, before_state TEXT NOT NULL, plan TEXT NOT NULL, outcome TEXT NOT NULL, trace_id TEXT, created_at TEXT NOT NULL);
 """
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 11
 _INITIALIZED: set[Path] = set()
 
 
@@ -146,6 +146,14 @@ def _migration_ten(con: Any) -> None:
     con.execute("ALTER TABLE run_jobs ADD COLUMN new_message_ids TEXT")
 
 
+def _migration_eleven(con: Any) -> None:
+    con.execute("""CREATE TABLE administrative_proposals(
+        run_id TEXT NOT NULL, request_id TEXT NOT NULL, job_id TEXT NOT NULL,
+        digest TEXT NOT NULL, proposal_id TEXT NOT NULL UNIQUE,
+        PRIMARY KEY(run_id,request_id)
+    )""")
+
+
 MIGRATIONS = {
     1: _migration_one,
     2: _migration_two,
@@ -157,6 +165,7 @@ MIGRATIONS = {
     8: _migration_eight,
     9: _migration_nine,
     10: _migration_ten,
+    11: _migration_eleven,
 }
 
 

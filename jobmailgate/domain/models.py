@@ -119,6 +119,22 @@ class Proposal(Model):
         return self
 
 
+class AdministrativeChange(Model):
+    request_id: Identifier
+    job_id: Identifier
+    expected_status: Text
+    target_status: Annotated[str, Field(min_length=1, max_length=2000)]
+    note: Annotated[str, Field(min_length=1, max_length=2000)]
+
+    @model_validator(mode="after")
+    def valid_decision(self) -> "AdministrativeChange":
+        if not self.note.strip() or not self.target_status.strip():
+            raise ValueError("Provide a target status and an administrative decision note.")
+        if self.expected_status == self.target_status:
+            raise ValueError("Target status must differ from the expected status.")
+        return self
+
+
 class Irrelevant(Model):
     message_id: Identifier
     reason: Annotated[str, Field(min_length=1, max_length=2000)]

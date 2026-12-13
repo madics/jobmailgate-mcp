@@ -45,6 +45,17 @@ class SheetsBackend:
         sheets.prepare(data, job, proposal)
         return baseline
 
+    def prepare_status(
+        self, document: Document, job: ActiveCatalogRow, proposal: ProposalInput
+    ) -> tuple[str, Baseline]:
+        from jobmailgate import sheets
+        from jobmailgate.adapters import sheets_writer
+
+        current = cast(ActiveCatalogRow, sheets_writer.locate(document, job))
+        baseline = self.relevant(current, proposal, document)
+        sheets.prepare(document, current, proposal)
+        return current["status"], baseline
+
     def locate(self, document: Document, job: Document) -> Document:
         from . import sheets_writer
 

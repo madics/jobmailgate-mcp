@@ -228,6 +228,7 @@ def create_server(api_version: str = "v2") -> Any:
         raise ValueError("api_version must be v1 or v2")
     from jobmailgate.domain.analysis_plans import AnalysisItem
     from jobmailgate.domain.models import (
+        AdministrativeChange,
         AnalysisFacts,
         Identifier,
         Proposal,
@@ -491,6 +492,18 @@ def create_server(api_version: str = "v2") -> Any:
         Submit prepared proposal IDs to apply_changes.
         """
         from jobmailgate.application.prepare_analysis import prepare_batch
+
+        return prepare_batch(run_id, items)
+
+    @typed_tool(server, "propose_changes_batch", PreparedBatch)
+    def propose_changes_batch(
+        run_id: Identifier,
+        items: Annotated[list[AdministrativeChange], Field(min_length=1, max_length=20)],
+    ) -> dict[str, Any]:
+        """Prepare user-directed administrative status changes against one run snapshot.
+        Include a stable request ID, expected status, target status and decision note.
+        Submit successful proposal IDs to apply_changes."""
+        from jobmailgate.application.administrative_changes import prepare_batch
 
         return prepare_batch(run_id, items)
 
